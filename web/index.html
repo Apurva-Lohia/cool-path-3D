@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoolPath 3D</title>
+<link rel="stylesheet" href="./vendor/leaflet.css">
+<style>
+  :root {
+    --ink:#1d2b22; --muted:#6b756e; --line:#e6e2d8; --paper:#fbfaf6; --soft:#f3f1ea;
+    --green:#1f5c3a; --green-2:#2f7a4f; --mint:#cfe8c4; --leaf:#7cc47f; --grey:#8d9690; --olive:#b5a642;
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; font:14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color:var(--ink); background:#e9e5db; }
+
+  /* ---------- the two main views ---------- */
+  #map, #view3d { position:fixed; inset:0; }
+  #view3d { display:none; background:#0f1216; }
+  body.is3d #view3d { display:block; } body.is3d #map { visibility:hidden; }
+  body.is3d #brand h1, body.is3d #brand h1 span { color:#9fe0a6; } body.is3d .tag { color:#fff; background:none; }
+
+  /* ---------- brand (top left) ---------- */
+  #brand { position:fixed; top:26px; left:40px; display:flex; align-items:center; gap:12px; z-index:1000; pointer-events:none; }
+  .logo { width:52px; height:52px; border-radius:12px; background:var(--green); display:grid; place-items:center; box-shadow:0 2px 8px #0003; }
+  .logo svg { width:30px; height:30px; }
+  #brand h1 { margin:0; font-size:34px; line-height:1; font-weight:800; letter-spacing:-.8px; color:var(--green); }
+  #brand h1 span { color:var(--green-2); font-weight:600; font-size:20px; vertical-align:6px; margin-left:4px; }
+  .tag { font-size:13px; color:var(--ink); background:linear-gradient(transparent 55%, var(--mint) 55%); padding:0 2px; }
+  .pill { background:#fff; border-radius:999px; padding:6px 13px; font-size:11px; letter-spacing:1.6px; text-transform:uppercase; box-shadow:0 1px 4px #0002; color:var(--ink); }
+  #brand .pill { margin-left:20px; align-self:center; }
+  #where { position:fixed; top:26px; right:26px; z-index:1000; }
+  #where::before { content:""; display:inline-block; width:7px; height:7px; background:var(--green-2); border-radius:50%; margin-right:8px; vertical-align:1px; }
+
+  /* ---------- map tools (right) ---------- */
+  #tools { position:fixed; right:26px; top:84px; display:flex; flex-direction:column; gap:10px; z-index:1000; }
+  .tool { width:46px; height:46px; border-radius:12px; border:0; background:#fff; box-shadow:0 1px 5px #0003; cursor:pointer; font:600 13px/1 "Segoe UI", system-ui, sans-serif; color:var(--ink); display:grid; place-items:center; }
+  .tool:hover { background:var(--soft); }
+  .tool.on { background:var(--green); color:#fff; }
+  .tool svg { width:22px; height:22px; }
+  #legend { position:fixed; right:26px; bottom:24px; z-index:1000; background:#fff; border-radius:12px; box-shadow:0 1px 5px #0003; padding:9px 14px; font-size:12px; color:var(--muted); display:flex; gap:16px; flex-wrap:wrap; white-space:nowrap; }
+  #legend i { display:inline-block; width:22px; height:4px; border-radius:2px; vertical-align:middle; margin-right:6px; }
+  #legend b { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px; margin-right:6px; }
+  #hint { position:fixed; left:50%; transform:translateX(-50%); top:30px; z-index:1000; background:var(--green); color:#fff; border-radius:999px; padding:8px 16px; font-size:13px; display:none; }
+
+  /* ---------- the panel ---------- */
+  #panel { position:fixed; top:112px; left:40px; bottom:20px; width:436px; z-index:1000; background:var(--paper); border-radius:20px; box-shadow:0 6px 28px #0003; overflow:auto; padding:26px 30px 22px; }
+  .eyebrow { font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--muted); font-weight:600; }
+  .h2row { display:flex; justify-content:space-between; align-items:center; margin:4px 0 16px; }
+  .h2row h2 { margin:0; font-size:28px; font-weight:800; letter-spacing:-.6px; }
+  .h2row svg { width:34px; height:34px; color:var(--leaf); }
+
+  .ab { position:relative; background:var(--soft); border:1px solid var(--line); border-radius:14px; padding:6px 58px 6px 14px; }
+  .abrow { display:flex; align-items:center; gap:12px; padding:6px 0; }
+  .abrow + .abrow { border-top:1px solid var(--line); }
+  .badgeA, .badgeB { flex:none; width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:700; }
+  .badgeA { border:1.5px solid var(--ink); color:var(--ink); background:#fff; }
+  .badgeB { background:var(--green); color:#fff; }
+  .ab input { flex:1; min-width:0; border:0; background:transparent; font:inherit; font-size:15px; color:var(--ink); padding:7px 0; outline:none; }
+  .ab input::placeholder { color:#9aa29c; }
+  #swap { position:absolute; right:12px; top:50%; transform:translateY(-50%); width:36px; height:36px; border-radius:10px; border:1px solid var(--line); background:#fff; cursor:pointer; font-size:18px; color:var(--ink); }
+  #swap:hover { background:var(--soft); }
+  .links { display:flex; justify-content:space-between; margin:10px 2px 14px; font-size:13px; color:var(--muted); }
+  .links a { color:var(--muted); text-decoration:none; cursor:pointer; } .links a:hover { color:var(--green); }
+  .links a.on { color:var(--green); font-weight:600; }
+
+  .when { background:#fff; border:1px solid var(--line); border-radius:14px; padding:10px 14px 8px; margin-bottom:14px; }
+  .whenrow { display:flex; align-items:center; gap:8px; }
+  .whenrow .lbl { font-size:13px; color:var(--muted); }
+  #clock { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+  input[type=date] { margin-left:auto; border:1px solid var(--line); border-radius:8px; padding:4px 7px; font:inherit; font-size:13px; color:var(--ink); background:#fff; }
+  #play { border:1px solid var(--line); background:#fff; border-radius:999px; padding:4px 10px; font:inherit; font-size:12px; cursor:pointer; white-space:nowrap; }
+  #play:hover { background:var(--soft); }
+  #sunInfo { font-size:12px; color:var(--muted); margin-top:2px; }
+  input[type=range] { width:100%; accent-color:var(--green); margin:8px 0 2px; }
+  #time { accent-color:#f2b632; }
+
+  #go { width:100%; display:flex; justify-content:space-between; align-items:center; background:var(--green); color:#fff; border:0; border-radius:12px; padding:17px 20px; font:inherit; font-size:15px; font-weight:600; cursor:pointer; }
+  #go:hover { background:#184c30; } #go:disabled { opacity:.7; cursor:wait; }
+
+  .pref { margin-top:20px; }
+  .prefhead { display:flex; justify-content:space-between; align-items:center; font-weight:600; }
+  .chip { font-size:12px; font-weight:500; background:#eef3e6; color:var(--green); border-radius:6px; padding:2px 8px; }
+  .ends { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
+  .note { font-size:13px; color:var(--muted); margin:14px 0 18px; }
+
+  .opthead { display:flex; justify-content:space-between; align-items:baseline; margin:6px 0 10px; }
+  .opthead b { font-size:16px; } .opthead span { font-size:11px; letter-spacing:1.6px; color:var(--muted); }
+  .card { background:#fff; border:1.5px solid var(--line); border-radius:14px; padding:14px 16px 13px; margin-bottom:10px; cursor:pointer; transition:border-color .15s; }
+  .card:hover { border-color:#b9d3bf; }
+  .card.sel { border-color:var(--green); box-shadow:0 0 0 1px var(--green) inset; }
+  .ctop { display:flex; justify-content:space-between; align-items:center; }
+  .ctop .t { font-weight:600; font-size:15px; display:flex; align-items:center; gap:7px; }
+  .ctop .t i { width:14px; height:4px; border-radius:2px; display:inline-block; }
+  .tagbox { font-size:10px; letter-spacing:1.2px; font-weight:700; color:var(--green); background:#eef3e6; border-radius:5px; padding:3px 7px; text-transform:uppercase; }
+  .tagbox.grey { color:var(--muted); background:var(--soft); }
+  .big { margin-top:8px; font-size:13px; color:var(--muted); }
+  .big b { font-size:34px; font-weight:700; color:var(--ink); letter-spacing:-1px; margin-right:4px; }
+  .barrow { display:flex; align-items:center; gap:12px; font-size:12px; color:var(--muted); margin-top:4px; }
+  .bar { width:60px; height:5px; border-radius:3px; background:#eceae3; overflow:hidden; flex:none; }
+  .bar span { display:block; height:100%; background:var(--green-2); border-radius:3px; }
+  .foot { font-size:12px; color:var(--muted); margin:8px 2px 4px; }
+  .msg { font-size:13px; color:var(--muted); background:var(--soft); border-radius:12px; padding:12px 14px; }
+  .err { color:#a33; background:#fbeeee; }
+
+  .answer { background:#eef3e6; border-radius:14px; padding:12px 14px; margin-bottom:10px; }
+  .answer .head { font-weight:600; }
+  .answer details { margin-top:6px; font-size:13px; } .answer summary { cursor:pointer; color:var(--green); font-size:12px; }
+  .answer ul { margin:6px 0 0; padding-left:18px; } .answer li { margin:3px 0; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:6px; }
+  td, th { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; } th { color:var(--muted); font-weight:500; }
+
+  #askBox { margin-top:16px; border-top:1px solid var(--line); padding-top:12px; }
+  #askBox summary { cursor:pointer; color:var(--green); font-weight:600; font-size:13px; }
+  .askrow { display:flex; gap:6px; margin-top:8px; }
+  #q { flex:1; border:1px solid var(--line); background:#fff; border-radius:10px; padding:9px 12px; font:inherit; outline:none; }
+  #q:focus { border-color:var(--green); }
+  #ask { background:var(--green); color:#fff; border:0; border-radius:10px; padding:0 14px; font:inherit; font-weight:600; cursor:pointer; }
+  #ask:disabled { opacity:.6; cursor:wait; }
+  .ex { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .ex span { font-size:12px; padding:3px 9px; border-radius:999px; border:1px solid var(--line); color:var(--muted); cursor:pointer; background:#fff; }
+  .ex span:hover { border-color:var(--green); color:var(--green); }
+
+  /* ---------- Leaflet bits ---------- */
+  .leaflet-container { font:inherit; background:#e9e5db; }
+  .pin { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; font-weight:700; font-size:13px; border:3px solid #fff; box-shadow:0 1px 5px #0006; }
+  .pin.a { background:var(--ink); color:#fff; } .pin.b { background:var(--green-2); color:#fff; }
+  .pinlabel { background:#fffffff0; border:0; border-radius:6px; box-shadow:0 1px 3px #0003; font-size:12px; padding:2px 7px; color:var(--ink); }
+  .pinlabel::before { display:none; }
+  .stlabel { white-space:nowrap; font-size:12px; font-style:italic; color:#555; text-shadow:0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; pointer-events:none; }
+  .hn { font-size:10px; color:#8b7f74; text-shadow:0 0 2px #fff; pointer-events:none; white-space:nowrap; }
+  .zoomed-out .hn { display:none; }
+  .leaflet-control-attribution { font-size:10px; }
+  .leaflet-container img.leaflet-image-layer { image-rendering:auto; }
+
+  @media (max-width: 820px) {
+    #panel { top:auto; left:0; right:0; bottom:0; width:auto; height:56vh; border-radius:20px 20px 0 0; }
+    #brand .pill, .tag, #where, #legend { display:none; } #brand { left:16px; top:14px; } #tools { top:14px; right:14px; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="view3d"></div>
+
+<div id="brand">
+  <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#9fe0a6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M9 6h9v9"/></svg></div>
+  <div><h1>CoolPath<span>3D</span></h1><span class="tag">A shadier way there</span></div>
+  <span class="pill">Field notes · 02</span>
+</div>
+<div id="where" class="pill">Surrey LiDAR pilot</div>
+
+<div id="tools">
+  <button class="tool" id="btn3d" title="3D LiDAR view">3D</button>
+  <button class="tool on" id="btnShade" title="Show sun and shade on the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+  <button class="tool on" id="btnTrees" title="Show tree canopy from LiDAR"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-7M7 15a5 5 0 1 1 3-9 4 4 0 0 1 7 2 4 4 0 0 1-1 7z"/></svg></button>
+  <button class="tool" id="zin" title="Zoom in" style="font-size:22px">+</button>
+  <button class="tool" id="zout" title="Zoom out" style="font-size:22px">−</button>
+</div>
+<div id="legend">
+  <span><i style="background:var(--green)"></i>Shade-aware (3D)</span>
+  <span><i style="background:var(--olive)"></i>Tree canopy (2D)</span>
+  <span><i style="background:var(--grey)"></i>Shortest</span>
+  <span><b style="background:#20406e66"></b>Shade now</span>
+  <span><b style="background:#7cc47f99"></b>Tree canopy</span>
+</div>
+<div id="hint"></div>
+
+<aside id="panel">
+  <div class="eyebrow" id="eyebrow">Surrey, BC · LiDAR tile</div>
+  <div class="h2row"><h2>Take the shady way.</h2>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-6M12 15c-4 0-7-2.5-7-6 0-2 1.3-3.4 3-3.8C8.5 3.4 10 2 12 2s3.5 1.4 4 3.2c1.7.4 3 1.8 3 3.8 0 3.5-3 6-7 6Z"/><path d="M12 15l-3-3M12 12l3-3"/></svg>
+  </div>
+
+  <div class="ab">
+    <div class="abrow"><span class="badgeA">A</span><input id="from" list="placeList" placeholder="Start: street or house number" autocomplete="off"></div>
+    <div class="abrow"><span class="badgeB">B</span><input id="to" list="placeList" placeholder="Destination" autocomplete="off"></div>
+    <button id="swap" title="Swap A and B">⇅</button>
+  </div>
+  <datalist id="placeList"></datalist>
+  <div class="links"><a id="pick">◎ Pick on map</a><a id="clear">Clear</a></div>
+
+  <div class="when">
+    <div class="whenrow"><span class="lbl" style="white-space:nowrap">Leave at</span><span id="clock">15:30</span><input type="date" id="date" value="2026-07-15"><button id="play">▶ Play the day</button></div>
+    <input type="range" id="time" min="300" max="1290" step="15" value="930" aria-label="Time of day">
+    <div id="sunInfo">&nbsp;</div>
+  </div>
+
+  <button id="go"><span>Find my walk</span><span>↗</span></button>
+
+  <div class="pref">
+    <div class="prefhead"><span>Shade preference</span><span class="chip" id="prefChip">Balanced</span></div>
+    <input type="range" id="pref" min="0" max="8" step="1" value="3" aria-label="Shade preference">
+    <div class="ends"><span>Less detour</span><span>More shade</span></div>
+  </div>
+  <div class="note">Routes use mapped streets and paths. Shade comes from real LiDAR shadows at the time you pick.</div>
+
+  <div id="results"></div>
+
+  <details id="askBox">
+    <summary>Ask CoolPath a question</summary>
+    <div class="askrow"><input id="q" placeholder="e.g. Is 134 Street shady at 9am in July?"><button id="ask">Ask</button></div>
+    <div class="ex" id="chips"></div>
+  </details>
+</aside>
+
+<script src="./vendor/leaflet.js"></script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const ROUTES = [
+  { key:"shade_3d",  name:"Shade-aware walk", tag:"3D sun",       color:"#1f5c3a" },
+  { key:"canopy_2d", name:"Tree-canopy walk", tag:"Old CoolPath", color:"#b5a642" },
+  { key:"shortest",  name:"Shortest walk",    tag:"",             color:"#8d9690" },
+];
+const WALK = 1.35;  // m/s
+let meta, PLACES = [], current = null, lastSun = null;
+
+// ================= tile metres <-> map coordinates =================
+// With internet the server finds the tile's real lat/lon (georef) and we show OpenStreetMap tiles.
+// Offline we use a flat map, north up, 1 unit = 1 m, and draw the street map ourselves from the kit.
+let toLL, fromLL, N, E;
+function setupFrame() {
+  const n = meta.north, l = Math.hypot(n[0], n[1]);
+  N = [n[0] / l, n[1] / l]; E = [N[1], -N[0]];
+  const g = meta.georef;
+  if (g) {
+    toLL = (x, y) => L.latLng(g.lat[0] + g.lat[1] * x + g.lat[2] * y, g.lon[0] + g.lon[1] * x + g.lon[2] * y);
+    const det = g.lon[1] * g.lat[2] - g.lon[2] * g.lat[1];
+    fromLL = (ll) => { const a = ll.lng - g.lon[0], b = ll.lat - g.lat[0];
+      return [(a * g.lat[2] - b * g.lon[2]) / det, (b * g.lon[1] - a * g.lat[1]) / det]; };
+  } else {
+    toLL = (x, y) => L.latLng(x * N[0] + y * N[1], x * E[0] + y * E[1]);
+    fromLL = (ll) => [ll.lat * N[0] + ll.lng * E[0], ll.lat * N[1] + ll.lng * E[1]];
+  }
+}
+const lls = (xy) => xy.map(([x, y]) => toLL(x, y));
+
+// ================= the 2D map =================
+let map, shadeLayer, canopyLayer, routeLayer, pinLayer, extraLayer;
+function tileBounds() { const S = meta.size; return L.latLngBounds([toLL(0, 0), toLL(S, 0), toLL(0, S), toLL(S, S)]); }
+
+function gridImage(rows, colorAt) {
+  // Draw a tile grid (rows[i][j]: i along x, j along y) north-up into a canvas for an image overlay.
+  const nx = rows.length, ny = rows[0].length, c = document.createElement("canvas");
+  const eOfX = E[0] !== 0, w = eOfX ? nx : ny, h = eOfX ? ny : nx;   // canvas columns = east, rows = south
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d"), img = ctx.createImageData(w, h);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    const col = colorAt(rows[i][j]); if (!col) continue;
+    let cx, cy;
+    if (eOfX) { cx = E[0] > 0 ? i : nx - 1 - i; cy = N[1] > 0 ? ny - 1 - j : j; }
+    else { cx = E[1] > 0 ? j : ny - 1 - j; cy = N[0] > 0 ? nx - 1 - i : i; }
+    img.data.set(col, (cy * w + cx) * 4);
+  }
+  ctx.putImageData(img, 0, 0);
+  return c.toDataURL();
+}
+
+function buildMap() {
+  setupFrame();
+  map = L.map("map", { crs: meta.georef ? L.CRS.EPSG3857 : L.CRS.Simple, zoomControl: false, zoomSnap: 0.25,
+                       minZoom: meta.georef ? 15 : 0, maxZoom: meta.georef ? 21 : 5 });
+  for (const [name, z] of [["base", 300], ["canopy", 330], ["roads", 340], ["shade", 380], ["routes", 450], ["labels", 500]])
+    map.createPane(name).style.zIndex = z;
+  map.getPane("labels").style.pointerEvents = "none";
+  const tb = tileBounds();
+  if (meta.georef) {
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 19,
+      attribution: "© OpenStreetMap contributors · LiDAR: Neara / DALES" }).addTo(map);
+    L.rectangle(tb, { pane: "base", color: "#1f5c3a", weight: 1, dashArray: "4 4", fill: false }).addTo(map);
+  } else {
+    map.attributionControl.addAttribution("Map data © OpenStreetMap contributors · LiDAR: Neara / DALES");
+    drawBaseMap();
+  }
+  canopyLayer = L.imageOverlay(gridImage(meta.canopy, v => v === "1" ? [124, 196, 127, 150] : null), tb, { pane: "canopy" }).addTo(map);
+  routeLayer = L.layerGroup().addTo(map); pinLayer = L.layerGroup().addTo(map); extraLayer = L.layerGroup().addTo(map);
+  map.fitBounds(tb, { paddingTopLeft: [innerWidth > 820 ? 500 : 0, 90], paddingBottomRight: [90, 60] });
+  map.on("zoomend", () => $("map").classList.toggle("zoomed-out", map.getZoom() < (meta.georef ? 18 : 1.6)));
+  map.fire("zoomend");
+  map.on("click", (e) => pickAt(fromLL(e.latlng)));
+}
+
+function drawBaseMap() {
+  // An OSM-style street map from the kit's own geojson (works with no internet).
+  L.rectangle(tileBounds(), { pane: "base", stroke: false, fillColor: "#f2efe9", fillOpacity: 1 }).addTo(map);
+  const roads = meta.map.filter(f => f.kind.startsWith("highway"));
+  const isBig = (k) => /tertiary|secondary|primary|trunk/.test(k), isFoot = (k) => /footway|path|cycleway|steps|pedestrian/.test(k);
+  for (const f of meta.map) {
+    if (/leisure=park|landuse=grass|landuse=recreation|leisure=pitch|natural=wood|landuse=forest|leisure=playground/.test(f.kind))
+      L.polygon(lls(f.xy), { pane: "base", stroke: false, fillColor: "#cdebb0", fillOpacity: 1 }).addTo(map);
+    else if (/amenity=school/.test(f.kind))
+      L.polygon(lls(f.xy), { pane: "base", color: "#e5d9c2", weight: 1, fillColor: "#f0e8d8", fillOpacity: 1 }).addTo(map);
+  }
+  for (const f of roads) if (!isFoot(f.kind))
+    L.polyline(lls(f.xy), { pane: "roads", color: "#c9c2b6", weight: isBig(f.kind) ? 15 : 12, lineCap: "round" }).addTo(map);
+  for (const f of roads)
+    L.polyline(lls(f.xy), { pane: "roads", color: isFoot(f.kind) ? "#fa8072" : isBig(f.kind) ? "#fcd6a4" : "#ffffff",
+      weight: isFoot(f.kind) ? 2 : isBig(f.kind) ? 12 : 9, dashArray: isFoot(f.kind) ? "4 4" : null, lineCap: "round" }).addTo(map);
+  for (const f of meta.map) if (f.kind.startsWith("building"))
+    L.polygon(lls(f.xy), { pane: "roads", color: "#c4b6ab", weight: 1, fillColor: "#d9d0c9", fillOpacity: 1 }).addTo(map);
+  // street names, turned along the street
+  const done = new Set();
+  for (const f of roads.filter(f => f.name).sort((a, b) => b.xy.length - a.xy.length)) {
+    if (done.has(f.name)) continue; done.add(f.name);
+    let best = 0, bi = 0;
+    for (let i = 0; i + 1 < f.xy.length; i++) { const d = Math.hypot(f.xy[i + 1][0] - f.xy[i][0], f.xy[i + 1][1] - f.xy[i][1]); if (d > best) { best = d; bi = i; } }
+    const [a, b] = [f.xy[bi], f.xy[bi + 1]], p = map.project(toLL(...a), 0), q = map.project(toLL(...b), 0);
+    let ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
+    L.marker(toLL((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), { pane: "labels", interactive: false,
+      icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="stlabel" style="transform:translate(-50%,-50%) rotate(${ang}deg)">${esc(f.name)}</div>` }) }).addTo(map);
+  }
+  for (const p of PLACES) {
+    const m = /^(\d+)\s/.exec(p.name); if (!m) continue;
+    L.marker(toLL(p.x, p.y), { pane: "labels", interactive: false,
+      icon: L.divIcon({ className: "", iconSize: [0, 0], html: `<div class="hn" style="transform:translate(-50%,-50%)">${m[1]}</div>` }) }).addTo(map);
+  }
+}
+
+function paintShade2D(grid) {
+  if (shadeLayer) map.removeLayer(shadeLayer);
+  // shade on the ground only: leave roofs (from the LiDAR) clear so the buildings stay readable
+  const g = grid.map((row, i) => row.map((v, j) => meta.roofs[i]?.[j] === "1" ? -1 : v));
+  shadeLayer = L.imageOverlay(gridImage(g, v => v < 0 || v > 0.85 ? null : [32, 64, 110, Math.round(140 * (1 - v))]), tileBounds(), { pane: "shade" });
+  if ($("btnShade").classList.contains("on")) shadeLayer.addTo(map);
+}
+
+// ================= places, sun and time =================
+async function loadPlaces() {
+  PLACES = await (await fetch("places")).json();
+  $("placeList").innerHTML = PLACES.map(p => `<option value="${esc(p.name)}">${p.kind.startsWith("highway") ? "Street" : p.kind.startsWith("building") ? "Building" : "Address"}</option>`).join("");
+  const addr = PLACES.filter(p => /^\d+\s/.test(p.name)).map(p => p.name);
+  const streets = PLACES.filter(p => p.kind.startsWith("highway")).map(p => p.name);
+  const ex = [];
+  if (addr.length) ex.push(`Which side of ${addr[Math.floor(addr.length / 2)]} gets afternoon sun in summer?`);
+  if (streets.length) ex.push(`Is ${streets[0]} shady at 9am in July?`);
+  ex.push("When does the shade on this street disappear in winter?");
+  $("chips").innerHTML = "";
+  for (const e of ex) { const d = document.createElement("span"); d.textContent = e; d.onclick = () => { $("q").value = e; $("q").focus(); }; $("chips").appendChild(d); }
+}
+function hhmm(m) { return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; }
+function compass(az) { return ["N","NE","E","SE","S","SW","W","NW"][Math.round(az / 45) % 8]; }
+function niceDate(d) { return new Date(d + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short" }); }
+let shadeBusy = false, shadePending = false;
+async function shade() {
+  if (shadeBusy) { shadePending = true; return; }
+  shadeBusy = true;
+  const t = hhmm(+$("time").value), d = $("date").value;
+  $("clock").textContent = t;
+  try {
+    const r = await (await fetch(`shade?date=${d}&time=${t}`)).json();
+    lastSun = r;
+    $("sunInfo").textContent = r.elevation > 0 ? `Sun ${r.elevation.toFixed(0)}° up, from the ${compass(r.azimuth)}. Blue on the map = shade now.` : "The sun is down. Everything is in shade.";
+    paintShade2D(r.sun);
+    if (three) three.paint(r);
+  } finally {
+    shadeBusy = false;
+    if (shadePending) { shadePending = false; shade(); }
+  }
+}
+function setTime(d, t) { $("date").value = d; const [hh, mm] = t.split(":").map(Number); $("time").value = hh * 60 + mm; shade(); }
+const PREF = ["Shortest", "Tiny detour", "Small detour", "Balanced", "Balanced", "Shadier", "Shadier", "Max shade", "Max shade"];
+const penalty = () => [0, 0.5, 1.5, 3, 4, 6, 8, 12, 20][+$("pref").value];
+
+// ================= routes =================
+function setPins(a, b) {
+  pinLayer.clearLayers();
+  for (const [p, cls] of [[a, "a"], [b, "b"]]) {
+    if (!p) continue;
+    const m = L.marker(toLL(...p.xy), { icon: L.divIcon({ className: "", iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="pin ${cls}">${cls.toUpperCase()}</div>` }) }).addTo(pinLayer);
+    if (p.name && !/^Point/.test(p.name)) m.bindTooltip(esc(p.name), { permanent: true, direction: "right", offset: [14, 0], className: "pinlabel" });
+  }
+  if (three) three.pins(a, b);
+}
+function drawRoutes() {
+  routeLayer.clearLayers();
+  const R0 = current.layer;
+  const order = ROUTES.filter(r => R0[r.key] && r.key !== current.selected).concat(ROUTES.filter(r => r.key === current.selected));
+  for (const r of order) {
+    const sel = r.key === current.selected;
+    if (sel) L.polyline(lls(R0[r.key].path_xy), { pane: "routes", color: "#fff", weight: 10, opacity: .9, lineJoin: "round" }).addTo(routeLayer);
+    L.polyline(lls(R0[r.key].path_xy), { pane: "routes", color: r.color, weight: sel ? 6 : 4, opacity: sel ? 1 : .8,
+      dashArray: sel ? null : "6 7", lineJoin: "round", lineCap: "round" }).on("click", () => select(r.key)).addTo(routeLayer);
+  }
+  if (three) three.routes(current);
+}
+function routeCards(R0) {
+  const s3 = R0.shade_3d, sh = R0.shortest;
+  const [d, t] = R0.question.split(" @ ")[1].split(" ");
+  let html = `<div class="opthead"><b>Your walking options</b><span>WALKING · ${t}</span></div>`;
+  for (const r of ROUTES) {
+    const R = R0[r.key]; if (!R) continue;
+    const shadePct = Math.round((1 - R.sun_fraction_real) * 100);
+    html += `<div class="card${r.key === current.selected ? " sel" : ""}" data-k="${r.key}">
+      <div class="ctop"><div class="t"><i style="background:${r.color}"></i>${r.name}</div>${r.tag ? `<span class="tagbox${r.key === "canopy_2d" ? " grey" : ""}">${r.tag}</span>` : ""}</div>
+      <div class="big"><b>${Math.max(1, Math.round(R.length_m / WALK / 60))}</b>min · ${(R.length_m / 1000).toFixed(2)} km</div>
+      <div class="barrow"><span class="bar"><span style="width:${shadePct}%"></span></span>${shadePct}% in shade at ${t} · ${R.metres_in_sun.toFixed(0)} m in sun</div>
+    </div>`;
+  }
+  const saved = sh.metres_in_sun - s3.metres_in_sun, extra = s3.length_m - sh.length_m;
+  if (R0.note) html += `<div class="msg" style="margin-bottom:8px">${esc(R0.note)}</div>`;
+  html += `<div class="foot">${saved > 3
+    ? `Shade-aware: ${extra > 1 ? extra.toFixed(0) + " m longer" : "same length"} · ${saved.toFixed(0)} m less direct sun than the shortest walk.`
+    : "All walks get about the same sun at this time, so the shortest is fine."} Measured from LiDAR shadows on ${niceDate(d)} at ${t}.${R0.sun && R0.sun.elevation > 45 ? " The sun is high, so shadows are short." : ""}</div>`;
+  return html;
+}
+function select(k) {
+  if (!current) return;
+  current.selected = k;
+  for (const el of document.querySelectorAll(".card[data-k]")) el.classList.toggle("sel", el.dataset.k === k);
+  drawRoutes();
+}
+
+function otherLayers(R0) {
+  if (R0.kind === "building_audit" && R0.times) {
+    for (const [x, y] of R0.points_xy || []) L.circleMarker(toLL(x, y), { pane: "routes", radius: 3, color: "#d9534f", weight: 1, fillOpacity: .9 }).addTo(extraLayer);
+    if (R0.points_xy?.length) map.fitBounds(L.latLngBounds(lls(R0.points_xy)).pad(1.5), { paddingTopLeft: [500, 0] });
+    const cell = (v) => `<td>${v === undefined ? "–" : Math.round(v * 100) + "%"}</td>`;
+    return `<div class="card" style="cursor:default"><div class="ctop"><div class="t">Sun on each side${R0.building ? " · " + esc(R0.building) : ""}</div></div>
+      <table><tr><th>Time</th><th>N</th><th>E</th><th>S</th><th>W</th></tr>` +
+      Object.entries(R0.times).map(([t, v]) => `<tr><td>${t.split(" ")[1] || t}</td>${["N","E","S","W"].map(k => cell(v[k])).join("")}</tr>`).join("") + `</table></div>`;
+  }
+  if (R0.kind === "street" && R0.cells_xy_sun) {
+    for (const [x, y, v] of R0.cells_xy_sun) L.circleMarker(toLL(x, y), { pane: "routes", radius: 3, stroke: false, fillColor: v > .5 ? "#f2b632" : "#2f5f8a", fillOpacity: .9 }).addTo(extraLayer);
+    const [d, t] = R0.question.split("@ ")[1].split(" "); setTime(d, t);
+    return `<div class="card" style="cursor:default"><div class="ctop"><div class="t">${esc(R0.street)}</div></div>` +
+      Object.entries(R0.sides).map(([k, v]) => { const p = Math.round((1 - v.sun_fraction) * 100);
+        return `<div class="barrow" style="margin-top:8px"><span class="bar"><span style="width:${p}%"></span></span>${esc(k)}: ${p}% in shade</div>`; }).join("") + `</div>`;
+  }
+  if (R0.kind === "spot" && R0.x !== undefined) {
+    L.marker(toLL(R0.x, R0.y), { icon: L.divIcon({ className: "", iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="pin b">★</div>` }) }).addTo(extraLayer);
+    map.setView(toLL(R0.x, R0.y), map.getZoom());
+  }
+  if (R0.kind === "custom") {
+    for (const ln of R0.lines || []) L.polyline(lls(ln), { pane: "routes", color: "#c2185b", weight: 4 }).addTo(extraLayer);
+    for (const p of R0.points || []) L.circleMarker(toLL(p[0], p[1]), { pane: "routes", radius: 2, stroke: false, fillColor: "#c2185b", fillOpacity: .8 }).addTo(extraLayer);
+  }
+  return "";
+}
+
+function md(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"); }
+function answerHtml(text) {
+  const t = text.trim();
+  if (t.startsWith("Error")) return `<div class="msg err">${esc(t)}</div>`;
+  let [first, ...rest] = t.split(/\n\s*\n/);
+  let head = first.split("\n")[0];
+  if (head.length > 200) { const m = head.match(/^.*?[.!?](\s|$)/); if (m) { rest.unshift(head.slice(m[0].length)); head = m[0]; } }
+  rest = [first.split("\n").slice(1).join("\n"), ...rest].join("\n").trim();
+  const lines = rest.split("\n").map(l => l.trim()).filter(Boolean);
+  const details = lines.length ? `<details><summary>Why, and what I used</summary><ul>${lines.map(l => `<li>${md(l.replace(/^[-*•]\s*/, ""))}</li>`).join("")}</ul></details>` : "";
+  return `<div class="answer"><div class="head">${md(head.replace(/^[-*•]\s*/, ""))}</div>${details}</div>`;
+}
+
+function render(layers, answer, fit = false) {
+  routeLayer.clearLayers(); extraLayer.clearLayers();
+  let html = answer ? answerHtml(answer) : "";
+  const route = [...layers].reverse().find(R0 => R0.kind === "route");
+  if (route) {
+    const [names, when] = route.question.split(" @ "), [a, b] = names.split(" -> ");
+    route.from = route.from || { name: a, xy: route.shortest.path_xy[0] };
+    route.to = route.to || { name: b, xy: route.shortest.path_xy.at(-1) };
+    if (!/^Point/.test(route.from.name)) $("from").value = route.from.name;
+    if (!/^Point/.test(route.to.name)) $("to").value = route.to.name;
+    current = { layer: route, selected: current?.selected || "shade_3d" };
+    const [d, t] = when.split(" ");
+    if (d !== $("date").value || t !== hhmm(+$("time").value)) setTime(d, t);
+    setPins(route.from, route.to); drawRoutes();
+    html += routeCards(route);
+    if (fit) map.fitBounds(L.latLngBounds(lls([...route.shortest.path_xy, ...route.shade_3d.path_xy])),
+                           { paddingTopLeft: [innerWidth > 820 ? 600 : 40, 170], paddingBottomRight: [180, 140], maxZoom: meta.georef ? 19 : 2.5 });
+  } else { current = null; }
+  for (const R0 of layers) if (R0.kind !== "route") html += otherLayers(R0);
+  $("results").innerHTML = html || `<div class="msg">No map result for that question.</div>`;
+  for (const el of document.querySelectorAll(".card[data-k]")) el.onclick = () => select(el.dataset.k);
+}
+
+async function route(params, names = null, fit = false) {
+  $("go").disabled = true;
+  if (!current) $("results").innerHTML = `<div class="msg">Finding the shadiest way…</div>`;
+  const qs = new URLSearchParams({ ...params, date: $("date").value, time: hhmm(+$("time").value), penalty: penalty() });
+  try {
+    const r = await (await fetch(`route?${qs}`)).json();
+    if (r.error) { current = null; routeLayer.clearLayers(); $("results").innerHTML = `<div class="msg err">${esc(r.error)}</div>`; }
+    else {
+      if (names) { r.layers[0].from.name = names[0]; r.layers[0].to.name = names[1]; }
+      render(r.layers, null, fit);
+    }
+  } catch (e) { $("results").innerHTML = `<div class="msg err">Could not reach the server: ${esc(e)}</div>`; }
+  $("go").disabled = false;
+}
+function routeFromInputs() {
+  const a = $("from").value.trim(), b = $("to").value.trim();
+  if (!a || !b) { $("results").innerHTML = `<div class="msg">Type a start (A) and a destination (B), or use Pick on map.</div>`; return; }
+  current = null; route({ from: a, to: b }, null, true);
+}
+function reroute() {  // same A and B, new time or preference
+  if (!current) return;
+  const R0 = current.layer;
+  route({ ax: R0.from.xy[0], ay: R0.from.xy[1], bx: R0.to.xy[0], by: R0.to.xy[1] }, [R0.from.name, R0.to.name]);
+}
+
+// Pick on map: first click = A, second = B (works in the 2D map and the 3D view)
+let picking = false, pickA = null;
+function hint(t) { $("hint").textContent = t; $("hint").style.display = t ? "block" : "none"; }
+function startPick() { picking = true; pickA = null; $("pick").classList.add("on"); hint("Click the start (A) on the map"); }
+async function pickAt(xy) {
+  if (!picking) return;
+  const S = meta.size; if (xy[0] < 0 || xy[1] < 0 || xy[0] > S || xy[1] > S) return;
+  if (!pickA) {
+    pickA = xy; current = null; routeLayer.clearLayers(); extraLayer.clearLayers();
+    $("from").value = ""; $("to").value = ""; setPins({ xy, name: "" }, null); hint("Now click the destination (B)"); return;
+  }
+  setPins({ xy: pickA, name: "" }, { xy, name: "" }); hint("Finding your walk…");
+  await route({ ax: pickA[0], ay: pickA[1], bx: xy[0], by: xy[1] });
+  picking = false; pickA = null; $("pick").classList.remove("on"); hint("");
+}
+
+// ================= 3D LiDAR view (loaded the first time you open it) =================
+let three = null;
+const is3d = () => document.body.classList.contains("is3d");
+async function toggle3D() {
+  document.body.classList.toggle("is3d");
+  $("btn3d").classList.toggle("on", is3d());
+  if (!is3d()) { map.invalidateSize(); return; }
+  if (!three) { $("btn3d").textContent = "…"; three = await make3D(); $("btn3d").textContent = "3D"; }
+  three.resize();
+  if (lastSun) three.paint(lastSun);
+  if (current) { three.routes(current); three.pins(current.layer.from, current.layer.to); three.focus(current.layer.shade_3d.path_xy); }
+}
+async function make3D() {
+  const THREE = await import("three");
+  const { OrbitControls } = await import("./vendor/OrbitControls.js");
+  const CLASS_COLORS = { 0:[.45,.45,.42], 1:[.45,.45,.42], 5:[.25,.64,.30], 12:[.79,.72,.61], 13:[.79,.72,.61], 14:[.79,.72,.61], 2:[.75,.75,.78] };
+  const SUN = new THREE.Color("#ffc94d"), SHADE = new THREE.Color("#1d3461");
+  const view = $("view3d");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); view.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color("#0f1216");
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 3000); camera.up.set(0, 0, 1);
+  const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+  const buf = await (await fetch("scene.bin")).arrayBuffer();
+  const n = new DataView(buf).getUint32(0, true);
+  const pts = new Float32Array(buf, 4, n * 3), cls = new Uint8Array(buf, 4 + n * 12, n), colors = new Float32Array(n * 3), gi = [];
+  for (let i = 0; i < n; i++) { colors.set(CLASS_COLORS[cls[i]] || [.7,.7,.7], i * 3); if (cls[i] === 0 || cls[i] === 1) gi.push(i); }
+  const groundIdx = Uint32Array.from(gi), geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.BufferAttribute(pts, 3)); geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  const cloud = new THREE.Points(geom, new THREE.PointsMaterial({ size: 0.55, vertexColors: true })); scene.add(cloud);
+  const routeGroup = new THREE.Group(), pinGroup = new THREE.Group(); scene.add(routeGroup, pinGroup);
+  let sunArrow;
+  const groundZ = (x, y) => { const s = meta.ground_step * meta.cell, g = meta.ground;
+    return g[Math.max(0, Math.min(g.length - 1, Math.floor(x / s)))][Math.max(0, Math.min(g[0].length - 1, Math.floor(y / s)))]; };
+  const c = meta.size / 2;
+  // start the 3D camera looking north, like the map, from the south-west and above
+  controls.target.set(c, c, 0);
+  camera.position.set(c - 140 * N[0] - 60 * E[0], c - 140 * N[1] - 60 * E[1], 170);
+  function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+  addEventListener("resize", resize);
+  function paint(r) {
+    const s = r.step * meta.cell, col = new THREE.Color(), grid = r.sun;
+    for (const i of groundIdx) {
+      const v = grid[Math.min(grid.length - 1, Math.floor(pts[i * 3] / s))][Math.min(grid[0].length - 1, Math.floor(pts[i * 3 + 1] / s))];
+      if (v < 0) continue; col.copy(SHADE).lerp(SUN, v); colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
+    }
+    geom.attributes.color.needsUpdate = true;
+    if (sunArrow) scene.remove(sunArrow);
+    if (r.elevation <= 0) return;
+    const a = THREE.MathUtils.degToRad(r.azimuth), h = THREE.MathUtils.degToRad(r.elevation);
+    const hx = (Math.cos(a) * N[0] + Math.sin(a) * E[0]) * Math.cos(h), hy = (Math.cos(a) * N[1] + Math.sin(a) * E[1]) * Math.cos(h);
+    const dir = new THREE.Vector3(hx, hy, Math.sin(h)).normalize(), origin = new THREE.Vector3(c, c, 0).add(dir.clone().multiplyScalar(meta.size * 0.55));
+    sunArrow = new THREE.Group();
+    sunArrow.add(new THREE.ArrowHelper(dir.clone().negate(), origin, meta.size * 0.16, 0xffc94d, meta.size * 0.03, meta.size * 0.02));
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(meta.size * 0.02, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffc94d }));
+    ball.position.copy(origin); sunArrow.add(ball); scene.add(sunArrow);
+  }
+  function routes(cur) {
+    routeGroup.clear();
+    ROUTES.forEach((r, i) => {
+      const R = cur.layer[r.key]; if (!R) return;
+      const sel = r.key === cur.selected;
+      const v = R.path_xy.map(([x, y]) => new THREE.Vector3(x, y, groundZ(x, y) + (sel ? 2.2 : 0.6 + i * 0.3)));
+      if (v.length < 2) return;
+      const curve = new THREE.CatmullRomCurve3(v.filter((_, k) => k % 2 === 0 || k === v.length - 1));
+      routeGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(20, v.length), sel ? 0.9 : 0.35, 8, false),
+        new THREE.MeshBasicMaterial({ color: sel && r.key === "shade_3d" ? "#3ddc84" : r.color, transparent: !sel, opacity: sel ? 1 : .6 })));
+    });
+  }
+  function pins(a, b) {
+    pinGroup.clear();
+    for (const [p, color] of [[a, 0xffffff], [b, 0x3ddc84]]) {
+      if (!p) continue; const [x, y] = p.xy, z = groundZ(x, y);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshBasicMaterial({ color })); head.position.set(x, y, z + 6);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(1.1, 4.5, 12), new THREE.MeshBasicMaterial({ color })); tip.rotation.x = -Math.PI / 2; tip.position.set(x, y, z + 3.4);
+      pinGroup.add(head, tip);
+    }
+  }
+  function focus(xy) {  // look at a route from the south-west, keeping it in view
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const [x, y] of xy) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, d = Math.max(60, x1 - x0, y1 - y0);
+    controls.target.set(cx, cy, groundZ(cx, cy));
+    camera.position.set(cx - 0.9 * d * N[0] - 0.5 * d * E[0], cy - 0.9 * d * N[1] - 0.5 * d * E[1], groundZ(cx, cy) + 1.1 * d);
+  }
+  function zoom(f) { const t = controls.target; camera.position.sub(t).multiplyScalar(f).add(t); }
+  const ray = new THREE.Raycaster(); ray.params.Points.threshold = 0.6; let downAt = null;
+  renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (!picking || !downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
+    const hit = ray.intersectObject(cloud)[0]; if (hit) pickAt([hit.point.x, hit.point.y]);
+  });
+  (function loop() { if (is3d()) { controls.update(); renderer.render(scene, camera); } requestAnimationFrame(loop); })();
+  return { resize, paint, routes, pins, zoom, focus };
+}
+
+// ================= wiring =================
+$("go").onclick = routeFromInputs;
+for (const id of ["from", "to"]) $(id).addEventListener("keydown", e => { if (e.key === "Enter") routeFromInputs(); });
+$("swap").onclick = () => {
+  const a = $("from").value; $("from").value = $("to").value; $("to").value = a;
+  if (current) { const R0 = current.layer; [R0.from, R0.to] = [R0.to, R0.from]; reroute(); }
+  else if ($("from").value && $("to").value) routeFromInputs();
+};
+$("pick").onclick = startPick;
+$("clear").onclick = () => { current = null; $("from").value = $("to").value = ""; routeLayer.clearLayers(); extraLayer.clearLayers(); setPins(null, null); if (three) three.routes({ layer: {} }); $("results").innerHTML = ""; };
+$("pref").oninput = () => { $("prefChip").textContent = PREF[+$("pref").value]; };
+$("pref").onchange = reroute;
+$("time").oninput = shade; $("time").onchange = reroute;
+$("date").onchange = () => { shade(); reroute(); };
+let playing = null;
+$("play").onclick = () => {
+  if (playing) { clearInterval(playing); playing = null; $("play").textContent = "▶ Play the day"; reroute(); return; }
+  $("play").textContent = "❚❚ Pause";
+  playing = setInterval(() => { let v = +$("time").value + 15; if (v > 1290) v = 300; $("time").value = v; shade(); }, 350);
+};
+$("btn3d").onclick = toggle3D;
+$("btnShade").onclick = () => { const on = $("btnShade").classList.toggle("on"); if (shadeLayer) on ? shadeLayer.addTo(map) : map.removeLayer(shadeLayer); };
+$("btnTrees").onclick = () => { const on = $("btnTrees").classList.toggle("on"); on ? canopyLayer.addTo(map) : map.removeLayer(canopyLayer); };
+$("zin").onclick = () => is3d() ? three.zoom(0.8) : map.zoomIn();
+$("zout").onclick = () => is3d() ? three.zoom(1.25) : map.zoomOut();
+$("ask").onclick = async () => {
+  const q = $("q").value.trim(); if (!q) return;
+  $("ask").disabled = true; $("results").innerHTML = `<div class="msg">Thinking and running the shade engine… (about 10–60 s)</div>`;
+  try {
+    const r = await (await fetch("ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q }) })).json();
+    current = null; render(r.layers, r.text, true);
+  } catch (e) { $("results").innerHTML = `<div class="msg err">Could not reach the server: ${esc(e)}</div>`; }
+  $("ask").disabled = false;
+};
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") $("ask").click(); });
+
+async function load() {
+  meta = await (await fetch("meta.json")).json();
+  $("eyebrow").textContent = `Surrey, BC · LiDAR tile ${meta.tile.replace("kit_", "")}`;
+  await loadPlaces();
+  buildMap();
+  await shade();
+}
+window.coolpath = { render, route, select, toggle3D, get map() { return map; } };
+load().catch(e => { $("results").innerHTML = `<div class="msg err">Could not load the tile: ${esc(e)}</div>`; });
+</script>
+</body>
+</html>

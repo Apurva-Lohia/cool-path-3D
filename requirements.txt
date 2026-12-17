@@ -1,0 +1,6 @@
+numpy
+pandas
+pyarrow
+scipy
+shapely>=2.0
+anthropic>=2.16

@@ -1,0 +1,7 @@
+neara-kit/
+.venv/
+__pycache__/
+.env
+*.parquet
+*.npy
+screens/screens/
