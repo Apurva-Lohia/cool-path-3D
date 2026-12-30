@@ -30,6 +30,15 @@
   #walkKeys { font-size:12px; color:var(--muted); margin-top:3px; }
   #walkKeys kbd { font:600 11px/1 "Segoe UI", system-ui, sans-serif; background:var(--soft); border:1px solid var(--line); border-radius:5px; padding:2px 5px; color:var(--ink); }
   #walkbar button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; margin:7px 3px 0; font:inherit; font-size:12px; cursor:pointer; } #walkbar button:hover { background:var(--soft); }
+  #family { display:none; position:fixed; right:26px; top:84px; z-index:1000; width:136px; background:#fffffff2; border-radius:16px; box-shadow:0 1px 6px #0003; padding:10px 8px 8px; text-align:center; max-height:calc(100vh - 110px); overflow:auto; }
+  body.iswalk #family { display:block; }
+  #family b { font-size:12px; }
+  #faces { display:grid; grid-template-columns:1fr; gap:4px; margin:6px 0; }
+  #faces button { display:flex; align-items:center; gap:7px; border:1.5px solid transparent; background:none; border-radius:12px; padding:2px 5px 2px 3px; font:inherit; font-size:12px; color:var(--ink); cursor:pointer; }
+  #faces button:hover { background:var(--soft); } #faces button.on { border-color:var(--green); background:#eef3e6; font-weight:600; }
+  #faces img { width:38px; height:38px; border-radius:50%; background:#dcebd2; flex:none; }
+  #family label { font-size:12px; color:var(--muted); cursor:pointer; } #family input { accent-color:var(--green); vertical-align:-2px; margin:0 4px 0 0; }
+  #walkbar label { font-size:12px; color:var(--muted); margin-left:10px; } #walkbar input[type=range] { width:96px; margin:0 0 0 6px; vertical-align:middle; }
   body.is3d #brand h1, body.is3d #brand h1 span { color:#9fe0a6; } body.is3d .tag { color:#fff; background:none; }
 
   /* ---------- brand (top left) ---------- */
@@ -147,6 +156,7 @@
 
   @media (max-width: 1240px) { #where, #brand .pill { display:none; } }
   @media (max-width: 820px) {
+    #family { top:126px; right:0; left:0; width:auto; border-radius:0; padding:4px 8px; } #family b { display:none; } #faces { display:flex; overflow:auto; margin:0; }
     #views { left:50%; top:76px; } #hint { left:50%; top:126px; } #walkbar { left:50%; bottom:calc(56vh + 10px); } #walkKeys { display:none; }
     #panel { top:auto; left:0; right:0; bottom:0; width:auto; height:56vh; border-radius:20px 20px 0 0; }
     #brand .pill, .tag, #where, #legend { display:none; } #brand { left:16px; top:14px; } #tools { top:14px; right:14px; }
@@ -160,10 +170,11 @@
 <div id="views" role="group" aria-label="View">
   <button data-view="map" class="on">Map</button><button data-view="scan">LiDAR scan</button><button data-view="walk">Walk</button>
 </div>
+<div id="family"><b>Who's walking?</b><div id="faces"></div><label><input type="checkbox" id="together" checked>Bring everyone</label></div>
 <div id="walkbar">
   <div id="walkNow">&nbsp;</div>
-  <div id="walkKeys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> walk · drag or <kbd>←</kbd> <kbd>→</kbd> turn · <kbd>Shift</kbd> run · <kbd>V</kbd> look from above</div>
-  <button id="walkAbove">Look from above</button><button id="walkHome">Back to the start</button>
+  <div id="walkKeys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> walk · drag or <kbd>←</kbd> <kbd>→</kbd> turn · <kbd>Shift</kbd> run · <kbd>C</kbd> their eyes · <kbd>V</kbd> from above</div>
+  <button id="walkAbove">Look from above</button><button id="walkHome">Back to the start</button><label>Speed<input type="range" id="speed" min="3" max="20" step="1" value="9"></label>
 </div>
 
 <div id="brand">
@@ -574,12 +585,25 @@ async function setView(next) {
 const toggle3D = () => setView(is3d() ? "map" : "scan");
 async function makeWalkView() {
   const { makeWalk } = await import("./walk.js");
-  return makeWalk({ meta, view: $("walk"), N, E, colors: ROUTES, onPick: pickAt, isPicking: () => picking,
+  const w = await makeWalk({ meta, view: $("walk"), N, E, colors: ROUTES, onPick: pickAt, isPicking: () => picking,
     onStatus: (s) => {
       const [dot, text] = { sun: ["#f2b632", "You are in the sun"], shade: ["#2f5f8a", "You are in the shade"], down: ["#22304f", "The sun is down"] }[s.light];
       $("walkNow").innerHTML = `<i style="background:${dot}"></i>${text}${s.street ? " · " + esc(s.street) : ""} · facing ${s.facing}`;
       $("walkAbove").textContent = s.above ? "Back to walking" : "Look from above";
     } });
+  const remember = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+  const pickWho = (id) => {
+    w.choose(id); remember("coolpath-who", w.lead);
+    for (const b of $("faces").children) { const on = b.dataset.who === w.lead; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+  };
+  $("faces").innerHTML = w.family.map(f => `<button data-who="${f.id}"><img src="${w.faces[f.id]}" alt="">${f.name}</button>`).join("");
+  for (const b of $("faces").children) b.onclick = () => { b.blur(); pickWho(b.dataset.who); };
+  pickWho(remember("coolpath-who") || w.lead);
+  $("together").onchange = (e) => { w.bring(e.target.checked); e.target.blur(); };
+  $("speed").value = remember("coolpath-speed") || 9; w.setSpeed(+$("speed").value);
+  $("speed").oninput = (e) => { w.setSpeed(+e.target.value); remember("coolpath-speed", e.target.value); };
+  $("speed").onchange = (e) => e.target.blur();
+  return w;
 }
 async function make3D() {
   const THREE = await import("three");

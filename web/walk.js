@@ -2,8 +2,9 @@
 // (coolpath3d/miniature.py), lit by the sun at the time chosen in the panel. Tile metres, z up.
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/OrbitControls.js";
+import { FAMILY, makeCharacter, portraits } from "./family.js";
 
-const EYE = 1.65, BODY = 0.4, WALK = 4, RUN = 10;
+const BODY = 0.4, RUN = 2;                                // run = twice the speed on the slider
 const WALLS = ["#efe3cf", "#e6d3bd", "#dfe3dc", "#f3ead9", "#d9cbb8", "#cfd8d6", "#ead9c9", "#e9e4d6"];
 const ROOFS = ["#7a4f43", "#5f6468", "#8a6a52", "#4f5a5e", "#93574a", "#6d6258"];
 const CARS = ["#d9534f", "#3f7fb5", "#f4f4f0", "#33383d", "#f2b632", "#9aa5ab", "#5a9367", "#c8cdd0", "#7b4b94"];
@@ -56,7 +57,7 @@ function broadleaf() {                                   // unit crown: radius 1
   return join([blob(0, 0, 0.6, 0.78, 0.4, 1), blob(0.42, 0.18, 0.36, 0.58, 0.31, 2), blob(-0.36, 0.34, 0.4, 0.58, 0.32, 3), blob(-0.12, -0.44, 0.34, 0.56, 0.3, 4)]);
 }
 function tuft() {                                        // a rounded, slightly boxy bit of hedge
-  const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, sq = (v) => Math.sign(v) * Math.abs(v) ** 0.7;
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, sq = (v) => Math.sign(v) * Math.abs(v) ** 0.7;
   for (let i = 0; i < p.count; i++) p.setXYZ(i, sq(p.getX(i)) * 0.95, sq(p.getY(i)) * 0.95, p.getZ(i));
   return join([[g, "#ffffff"]]);
 }
@@ -78,13 +79,8 @@ function car(van) {                                      // unit box: 1 long (x)
   for (const y of [-0.32, 0.32]) parts.push([box(0.02, 0.18, 0.1, 0.5, 0.45).translate(0, y, 0), "#fff3c4"], [box(0.02, 0.18, 0.1, -0.5, 0.45).translate(0, y, 0), "#c0392b"]);
   return join(parts);
 }
-function walkerFigure() {
-  const m = new THREE.Mesh(join([
-    [upright(new THREE.CylinderGeometry(0.34, 0.5, 1.3, 14)).translate(0, 0, 0.65), "#1f5c3a"],
-    [new THREE.SphereGeometry(0.34, 14, 10).translate(0, 0, 1.6), "#f3d2b3"],
-    [new THREE.ConeGeometry(0.3, 0.7, 8).rotateZ(-Math.PI / 2).translate(0.75, 0, 0.7), "#f2b632"]]), paint3());
-  m.scale.setScalar(2.2); m.castShadow = true;           // bigger than life, so it can be found from above
-  return m;
+function hereMarker() {                                  // floats over you in the view from above
+  return new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.6, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#f2b632" }));
 }
 
 /** Walls, roofs, windows and doors for every wing of every building. */
@@ -179,8 +175,8 @@ function groundPicture(meta, px) {
 // ---------- the view ----------
 export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, onStatus }) {
   const mini = await (await fetch("miniature.json")).json(), S = meta.size;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); view.appendChild(renderer.domElement);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, powerPreference: "high-performance" });
+  let sharp = Math.min(devicePixelRatio, 1.5); renderer.setPixelRatio(sharp); view.appendChild(renderer.domElement);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;                 // nothing moves but the sun, so redraw shadows only then
   const scene = new THREE.Scene(); scene.background = new THREE.Color("#cfe6f3"); scene.fog = new THREE.Fog("#cfe6f3", 90, 420);
@@ -245,7 +241,7 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     sunDir.set((Math.cos(a) * N[0] + Math.sin(a) * E[0]) * Math.cos(h), (Math.cos(a) * N[1] + Math.sin(a) * E[1]) * Math.cos(h), Math.sin(h));
     sun.position.copy(sun.target.position).addScaledVector(sunDir, 500);
     sun.visible = ball.visible = up;
-    sun.color = mix("#ffb066", "#fff1d0", day); sun.intensity = 2.4 + 1.8 * clamp(day, 0, 1);
+    sun.color = mix("#ffb066", "#fff1d0", day); sun.intensity = 2.2 + 1.4 * clamp(day, 0, 1);
     sky.intensity = up ? 1.3 + 0.5 * clamp(day, 0, 1) : 0.6; sky.color = up ? mix("#c9cbe6", "#dcecff", day) : new THREE.Color("#7f93c9");
     const air = up ? mix("#f6cfa4", "#cfe6f3", day) : mix("#22304f", "#8d93b5", 1 + r.elevation / 10);
     scene.background.copy(air); scene.fog.color.copy(air);
@@ -281,7 +277,7 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
   }
 
   // ---------- walking ----------
-  const me = { x: S / 2, y: S / 2, z: 0, yaw: 0, pitch: -0.04 }, figure = walkerFigure(); scene.add(figure);
+  const me = { x: S / 2, y: S / 2, z: 0, yaw: 0, pitch: -0.04 }, marker = hereMarker(); scene.add(marker);
   const boxes = [...mini.buildings, ...mini.cars].map(b => ({ x: b.x, y: b.y, c: Math.cos(b.angle), s: Math.sin(b.angle), l: b.length / 2 + BODY, w: b.width / 2 + BODY }));
   const posts = trees.map(t => ({ x: t.x, y: t.y, r: trunkR(t) + BODY }));
   const inBox = (o, x, y) => { const u = (x - o.x) * o.c + (y - o.y) * o.s, v = -(x - o.x) * o.s + (y - o.y) * o.c; return Math.abs(u) < o.l && Math.abs(v) < o.w ? [u, v] : null; };
@@ -306,7 +302,7 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
       if (ok(px, py)) { me.x = px; me.y = py; break search; }
     }
     if (face) me.yaw = Math.atan2(face[1] - me.y, face[0] - me.x);
-    me.pitch = -0.04; me.z = groundZ(me.x, me.y); status();
+    me.pitch = -0.04; me.z = groundZ(me.x, me.y); gather(); status();
   }
   function home() {                                      // the longest street, looking along it, unless there is a route
     if (path && path.length > 8) return standAt(...path[0], path[Math.min(path.length - 1, 24)]);
@@ -318,6 +314,64 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     standAt(...at(0.3), at(1));
   }
 
+  // ---------- the family ----------
+  // You lead. Everyone else walks in your footsteps, so nobody ends up inside a house.
+  const people = FAMILY.map(makeCharacter); for (const p of people) scene.add(p.body, p.shade);
+  let lead = people[0], together = true, eyes = false, speed = 9, back = 8, reach = 8, trail = [];
+  const others = () => together ? people.filter(p => p !== lead) : [];
+  function gather() {                                    // line up behind you, on free ground
+    lead.x = me.x; lead.y = me.y; lead.heading = me.yaw; trail = [[me.x, me.y]];
+    const c = Math.cos(me.yaw), s = Math.sin(me.yaw), taken = [[me.x, me.y]];
+    for (const [n, p] of others().entries()) {
+      const bx = me.x - c * (1.1 + n * 0.5) - s * (n % 2 ? 0.8 : -0.8), by = me.y - s * (1.1 + n * 0.5) + c * (n % 2 ? 0.8 : -0.8);
+      find: for (let r = 0; r < 12; r += 0.4) for (let k = 0; k < (r ? 12 : 1); k++) {
+        const x = bx + r * Math.cos(k * 0.5236), y = by + r * Math.sin(k * 0.5236);
+        if (free(x, y) && taken.every(q => Math.hypot(q[0] - x, q[1] - y) > 0.75)) { p.x = x; p.y = y; taken.push([x, y]); break find; }
+      }
+      p.heading = me.yaw; p.path = null;
+    }
+  }
+  /** The point `d` metres back along your footsteps, and the way they were heading. */
+  function footprint(d) {
+    for (let i = trail.length - 1; i > 0; i--) {
+      const [ax, ay] = trail[i], [bx, by] = trail[i - 1], l = Math.hypot(ax - bx, ay - by);
+      if (d <= l) return { x: ax + (bx - ax) * d / l, y: ay + (by - ay) * d / l, ux: (ax - bx) / l, uy: (ay - by) / l };
+      d -= l;
+    }
+    return null;
+  }
+  const turnTo = (from, to, k) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * Math.min(1, k);
+  function moveFamily(dt, moved) {
+    const [lx, ly] = trail[trail.length - 1]; if (Math.hypot(me.x - lx, me.y - ly) > 0.3) { trail.push([me.x, me.y]); if (trail.length > 80) trail.shift(); }
+    const stretch = 1 + Math.min(1, moved / Math.max(dt, 1e-3) / 20);          // spread out a little when running
+    others().forEach((p, n) => {
+      const f = footprint((1.1 + n * 0.55) * stretch); let d = 0;
+      if (f) {
+        const side = (n % 2 ? 1 : -1) * (n < 2 ? 0.95 : 0.6), wide = free(f.x - f.uy * side, f.y + f.ux * side), tx = f.x - (wide ? f.uy * side : 0), ty = f.y + (wide ? f.ux * side : 0);
+        const gap = Math.hypot(tx - p.x, ty - p.y), go = Math.min(gap, Math.max(speed, gap * 3) * 1.15 * (keys.has("run") ? RUN : 1) * dt);
+        if (gap > 0.08) { p.x += (tx - p.x) / gap * go; p.y += (ty - p.y) / gap * go; d = go; p.heading = turnTo(p.heading, Math.atan2(ty - p.y, tx - p.x), dt * 10); }
+      }
+      p.z = groundZ(p.x, p.y); p.pose(dt, d, sunDir);
+    });
+  }
+  function choose(id) {
+    const next = people.find(p => p.spec.id === id); if (!next || next === lead) return;
+    // swap places, so the newly chosen one steps to the front
+    const old = lead; [old.x, old.y, old.heading] = [next.x, next.y, next.heading]; if (!together) next.body.visible = true;
+    lead = next; lead.x = me.x; lead.y = me.y; lead.heading = me.yaw; status();
+  }
+  function bring(on) { together = on; if (on) gather(); }
+  /** How far the camera can sit behind you before it would be inside a house or a tree crown. */
+  function room(cx, cy, cz, dx, dy, dz) {
+    const near = mini.buildings.map((b, i) => [boxes[i], b.z + b.ridge]).filter(([o]) => Math.hypot(o.x - cx, o.y - cy) < o.l + o.w + back);
+    const crowns = trees.filter(t => Math.hypot(t.x - cx, t.y - cy) < t.r + back);
+    for (let d = 0.6; d <= back; d += 0.3) {
+      const x = cx + dx * d, y = cy + dy * d, z = cz + dz * d;
+      if (near.some(([o, top]) => z < top && inBox(o, x, y)) || crowns.some(t => { const g0 = groundZ(t.x, t.y); return z > g0 + t.base - 0.3 && z < g0 + t.height && Math.hypot(x - t.x, y - t.y) < t.r * 0.95; })) return Math.max(0.9, d - 0.5);
+    }
+    return back;
+  }
+
   let active = false, above = false, started = false; const keys = new Set();
   const MOVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, KeyQ: 1, KeyE: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
   addEventListener("keydown", (e) => {
@@ -325,6 +379,7 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     const el = e.target, field = el.matches?.("input, textarea, select");
     if (field && (el.type !== "range" || e.code.startsWith("Arrow"))) return;   // typing, or nudging a slider
     if (e.code === "KeyV" && !e.repeat) return lookFromAbove(!above);
+    if (e.code === "KeyC" && !e.repeat) { if (above) lookFromAbove(false); else eyes = !eyes; return status(); }
     if (e.code.startsWith("Shift")) keys.add("run");
     if (!MOVE[e.code]) return;
     e.preventDefault(); if (above) lookFromAbove(false); keys.add(e.code);
@@ -337,6 +392,7 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.far += Math.abs(dx) + Math.abs(dy);
     if (!above) { me.yaw += dx * 0.0042; me.pitch = clamp(me.pitch + dy * 0.0035, -1.2, 1.2); }
   });
+  dom.addEventListener("wheel", (e) => { if (above) return; e.preventDefault(); back = clamp(back * Math.exp(e.deltaY * 0.001), 2.5, 16); }, { passive: false });
   dom.addEventListener("pointercancel", () => { drag = null; });
   dom.addEventListener("pointerup", (e) => {
     const click = drag && drag.far < 5; drag = null; if (!click || !(above || isPicking())) return;
@@ -372,35 +428,63 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
   function status() {
     let street = "", d = 14; for (const [x, y, name] of roadPts) { const q = Math.hypot(x - me.x, y - me.y); if (name && q < d) { d = q; street = name; } }
     const face = (Math.atan2(Math.cos(me.yaw) * E[0] + Math.sin(me.yaw) * E[1], Math.cos(me.yaw) * N[0] + Math.sin(me.yaw) * N[1]) * 180 / Math.PI + 360) % 360;
-    const light = !now || now.elevation <= 0 ? "down" : modelSun(me.x, me.y) ? "sun" : "shade";
-    const s = { street, light, facing: ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(face / 45) % 8], above }, key = JSON.stringify(s);
+    const light = !now || now.elevation <= 0 ? "down" : modelSun(me.x, me.y, me.z + 1.2) ? "sun" : "shade";
+    const s = { street, light, facing: ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(face / 45) % 8], above, eyes, who: lead.spec.id }, key = JSON.stringify(s);
     if (key !== last) { last = key; onStatus(s); }
   }
-  let t0 = 0, checkAt = 0;
+  let t0 = 0, checkAt = 0, turnOf = 0, slow = 0, seen = 0;
+  /** Too slow for this computer? Draw fewer pixels until it is smooth. */
+  function keepSmooth(ms) {
+    if (ms > 400) return;                                // the tab was hidden or the town was still loading
+    slow += ms; if (++seen < 45) return;
+    const mean = slow / seen; slow = seen = 0;
+    if (mean > 26 && sharp > 0.6) { sharp = Math.max(0.6, sharp * 0.8); renderer.setPixelRatio(sharp); resize(); }
+  }
   function frame(t) {
     if (!active) return;
     requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (t - t0) / 1000 || 0); t0 = t;
+    keepSmooth(t - t0);
+    const dt = clamp((t - t0) / 1000 || 0, 0.001, 0.25); t0 = t;       // real time, so a slow computer does not mean slow walking
+    const x0 = me.x, y0 = me.y;
     if (!above) {
       const on = (...k) => k.some(q => keys.has(q)) ? 1 : 0;
-      me.yaw += (on("ArrowLeft", "KeyQ") - on("ArrowRight", "KeyE")) * 1.9 * dt;
+      me.yaw += (on("ArrowLeft", "KeyQ") - on("ArrowRight", "KeyE")) * 2.1 * dt;
       const f = on("KeyW", "ArrowUp") - on("KeyS", "ArrowDown"), s = on("KeyD") - on("KeyA"), n = Math.hypot(f, s);
       if (n) {
-        const v = (keys.has("run") ? RUN : WALK) * dt / n, c = Math.cos(me.yaw), q = Math.sin(me.yaw);
-        for (let k = 0; k < 2; k++) step((f * c + s * q) * v / 2, (f * q - s * c) * v / 2);
+        const v = speed * (keys.has("run") ? RUN : 1) * dt / n, c = Math.cos(me.yaw), q = Math.sin(me.yaw), parts = Math.ceil(v * n / 0.3);
+        for (let k = 0; k < parts; k++) step((f * c + s * q) * v / parts, (f * q - s * c) * v / parts);
+        lead.heading = turnTo(lead.heading, me.yaw - Math.atan2(s, f), dt * 12);
       }
-      me.z += (groundZ(me.x, me.y) - me.z) * Math.min(1, dt * 10);
-      camera.position.set(me.x, me.y, me.z + EYE);
-      camera.lookAt(me.x + Math.cos(me.yaw) * Math.cos(me.pitch), me.y + Math.sin(me.yaw) * Math.cos(me.pitch), me.z + EYE + Math.sin(me.pitch));
-    } else orbit.update();
-    figure.visible = above; figure.position.set(me.x, me.y, groundZ(me.x, me.y)); figure.rotation.z = me.yaw;
+    }
+    const moved = Math.hypot(me.x - x0, me.y - y0);
+    me.z += (groundZ(me.x, me.y) - me.z) * Math.min(1, dt * 12);
+    lead.x = me.x; lead.y = me.y; lead.z = me.z;
+    for (const p of people) p.body.visible = p === lead ? above || !eyes : together;
+    lead.pose(dt, moved, sunDir, above ? 2.4 : 1); moveFamily(dt, moved);
+    for (const p of people) if (!p.body.visible) p.shade.visible = false;
+    if (above) orbit.update();
+    else {
+      const tall = lead.spec.h, cp = Math.cos(me.pitch), dx = Math.cos(me.yaw) * cp, dy = Math.sin(me.yaw) * cp, dz = Math.sin(me.pitch);
+      if (eyes) { camera.position.set(me.x, me.y, me.z + tall * 0.94); camera.lookAt(me.x + dx, me.y + dy, me.z + tall * 0.94 + dz); }
+      else {                                             // over the shoulder, a little above
+        const cz = me.z + Math.max(tall, 1.1) + 0.25, up = 0.4 - dz, l = Math.hypot(dx, dy, up), want = room(me.x, me.y, cz, -dx / l, -dy / l, up / l);
+        reach = want < reach ? want : reach + (want - reach) * Math.min(1, dt * 4);
+        const px = me.x - dx / l * reach, py = me.y - dy / l * reach;
+        camera.position.set(px, py, Math.max(cz + up / l * reach, groundZ(clamp(px, 0, S), clamp(py, 0, S)) + 0.5)); camera.lookAt(me.x + dx * 1.5, me.y + dy * 1.5, cz - 0.3 + dz);
+      }
+    }
+    marker.visible = above; marker.position.set(me.x, me.y, me.z + lead.spec.h * 2.4 + 2.6 + Math.sin(t / 300) * 0.4); marker.rotation.z = t / 900;
     ball.position.copy(camera.position).addScaledVector(sunDir, 700);
-    if (t > checkAt) { checkAt = t + 200; status(); }
+    if (t > checkAt) {                                   // one character per turn: is this one standing in the sun?
+      checkAt = t + 40; const p = people[turnOf++ % people.length];
+      if (p === lead || together) p.sunny = modelSun(p.x, p.y, groundZ(p.x, p.y) + 0.8 * p.spec.h) > 0;
+      if (turnOf % 4 === 0) status();
+    }
     renderer.render(scene, camera);
   }
   function setActive(on) {
     if (on === active) return; active = on; keys.clear();
     if (on) { if (!started) { started = true; home(); } resize(); last = ""; status(); requestAnimationFrame((t) => { t0 = t; frame(t); }); }
   }
-  return { setActive, resize, paint, routes, pins, home, standAt, lookFromAbove, modelSun, me, counts: mini.counts, get above() { return above; }, info: renderer.info, get sunDir() { return sunDir; } };
+  return { setActive, resize, paint, routes, pins, home, standAt, lookFromAbove, modelSun, me, counts: mini.counts, family: FAMILY, faces: portraits(), choose, bring, setSpeed(v) { speed = v; }, people, get lead() { return lead.spec.id; }, get eyes() { return eyes; }, get sharp() { return sharp; }, get above() { return above; }, info: renderer.info, get sunDir() { return sunDir; } };
 }

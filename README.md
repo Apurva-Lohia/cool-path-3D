@@ -57,8 +57,14 @@ Switch at the top of the page. The time, the date and the route are shared by al
 |---|---|
 | W A S D | walk (you can't walk through walls, cars or trunks) |
 | drag, or ← → (or Q E) | turn; drag up and down to look up and down |
-| Shift | run |
+| Shift | run (twice the speed set with the Speed slider) |
+| mouse wheel | move the camera closer or further |
+| C | see through your character's eyes, and back |
 | V | look from above; click the ground there to move, press W to walk again |
+
+Pick who you are on the right: Mum, Dad, Grandma, Grandpa, Girl, Boy or the Dog (`web/family.js`). The rest of the
+family walks behind you, and "Bring everyone" turns them off. If a computer draws the town slowly, the view lowers its
+own sharpness until it is smooth.
 
 The models (`coolpath3d/miniature.py`) use the same few-shot classes, not the labels. Cars add one more few-shot step:
 5 car-sized blobs are the exemplars, and every voxel with similar features is a vehicle.
