@@ -44,6 +44,34 @@ python -m coolpath3d.server --kit C:/data/neara-kit --tile kit_0c1ece
 
 Command line only: `python -m coolpath3d.agent --kit C:/data/neara-kit --tile kit_0c1ece "..."`
 
+## The three views
+
+Switch at the top of the page. The time, the date and the route are shared by all three.
+
+- **Map**: flat street map with the shade on it.
+- **LiDAR scan**: the voxels themselves.
+- **Walk**: a miniature town you can walk through. Trees, buildings, cars and hedges are small models placed and
+  sized from the scan, and the sun casts their shadows at the chosen time.
+
+| Key | What it does |
+|---|---|
+| W A S D | walk (you can't walk through walls, cars or trunks) |
+| drag, or ← → (or Q E) | turn; drag up and down to look up and down |
+| Shift | run |
+| V | look from above; click the ground there to move, press W to walk again |
+
+The models (`coolpath3d/miniature.py`) use the same few-shot classes, not the labels. Cars add one more few-shot step:
+5 car-sized blobs are the exemplars, and every voxel with similar features is a vehicle.
+
+| Tile | Labelled cars with a model within 2 m | Labelled trees with a model within 3 m | Model shade agrees with the engine (July, 9:00 to 18:30) |
+|---|---|---|---|
+| kit_0c1ece | 93 of 101 (117 models) | 69 of 122 (163 models) | 85 to 89% |
+| kit_3f9b24 | 62 of 69 (75 models) | 89 of 140 (168 models) | 84 to 90% |
+
+The routes and percentages always come from the LiDAR shade engine. The Walk view's shadows come from the models, so
+they can differ at the edges. House colours, windows, doors and car colours are made up. Trees that the dataset
+dropped onto a roof are left out, and trees or cars in the middle of a road are where the dataset put them.
+
 ## How well it works (train tiles, labels used only to check)
 
 | Tile | Few-shot class accuracy | Ground IoU | Tree IoU | Building IoU | Shade map agrees with label-based shade (18:30) |

@@ -4,4 +4,4 @@ __pycache__/
 .env
 *.parquet
 *.npy
-screens/screens/
+screens/

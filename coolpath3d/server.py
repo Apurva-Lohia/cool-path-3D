@@ -6,6 +6,7 @@
 GET  /                 the 3D viewer
 GET  /scene.bin        points (float32 x,y,z + uint8 class), one per 0.5 m cell
 GET  /meta.json        tile info, ground grid, map lines
+GET  /miniature.json   trees, buildings, cars and hedges as model sizes and positions (for the Walk view)
 GET  /shade?date=&time= sun fraction on the ground grid (no LLM; for the time slider)
 GET  /places           every named street / address / park with x, y (for the From / To boxes)
 GET  /route?from=&to=&date=&time=&penalty=   routes by place name, or ?ax=&ay=&bx=&by= for clicked points (no LLM)
@@ -21,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from . import agent
+from . import agent, miniature
 from .engine import Tile
 from .georef import georef
 
@@ -105,6 +106,9 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/", "/index.html"):
             with open(os.path.join(WEB, "index.html"), "rb") as f:
                 return self._send(f.read(), "text/html; charset=utf-8")
+        if u.path == "/walk.js":
+            with open(os.path.join(WEB, "walk.js"), "rb") as f:
+                return self._send(f.read(), "text/javascript; charset=utf-8")
         if u.path.startswith("/vendor/") and u.path.endswith((".js", ".css")):
             p = os.path.join(WEB, "vendor", os.path.basename(u.path))
             if os.path.exists(p):
@@ -114,6 +118,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(STATE["points"], "application/octet-stream")
         if u.path == "/meta.json":
             return self._send(to_json(STATE["meta"]))
+        if u.path == "/miniature.json":
+            return self._send(to_json(STATE["mini"]))
         if u.path == "/shade":
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             m = t.sun_map(q["date"], q["time"])
@@ -174,7 +180,9 @@ def main():
     agent.S = agent.Session(t, a.out)
     m = meta(t)
     m["georef"] = georef(os.path.join(a.kit, "data", "maps", f"{a.tile}.geojson"), a.tile, a.out) if a.osm_tiles else None
-    STATE.update(tile=t, out=a.out, points=scene_points(t), meta=m, places=places(t))
+    mini = miniature.build(t)
+    print("miniature models:", mini["counts"], "vs labels:", miniature.check(t, mini))
+    STATE.update(mini=mini, tile=t, out=a.out, points=scene_points(t), meta=m, places=places(t))
     print(f"CoolPath 3D on {a.tile}: http://localhost:{a.port}")
     ThreadingHTTPServer(("127.0.0.1", a.port), H).serve_forever()
 
