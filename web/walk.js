@@ -2,13 +2,16 @@
 // (coolpath3d/miniature.py), lit by the sun at the time chosen in the panel. Tile metres, z up.
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/OrbitControls.js";
-import { FAMILY, makeCharacter, portraits } from "./family.js";
+import { FAMILY, makeCharacter, portraits, turnTo } from "./family.js";
+import { makeNeighbours } from "./neighbours.js";
+import { U, textured, foliage, broadleafCrown, coniferCrown, hedgeTuft, makeSky, plants, lamps, birds } from "./scenery.js";
 
 const BODY = 0.4, RUN = 2;                                // run = twice the speed on the slider
-const WALLS = ["#efe3cf", "#e6d3bd", "#dfe3dc", "#f3ead9", "#d9cbb8", "#cfd8d6", "#ead9c9", "#e9e4d6"];
-const ROOFS = ["#7a4f43", "#5f6468", "#8a6a52", "#4f5a5e", "#93574a", "#6d6258"];
+const WALLS = ["#f3dfb4", "#a9cfe0", "#f4efe3", "#bcd6a8", "#f0bfa0", "#e9dcc6", "#c9d6ea", "#f6d98c", "#dba48a"];
+const SHUTTERS = ["#2f6b8f", "#b5443c", "#2f6b4a", "#3a4a63", "#7b4b94", "#1f7a78"];
+const ROOFS = ["#a8523e", "#5d6a75", "#94694a", "#475a66", "#b5633f", "#7a6a5c"];
 const CARS = ["#d9534f", "#3f7fb5", "#f4f4f0", "#33383d", "#f2b632", "#9aa5ab", "#5a9367", "#c8cdd0", "#7b4b94"];
-const LEAF = ["#6fae5c", "#7dbb63", "#5d9e54", "#8cc26a", "#a3c464"], NEEDLE = ["#2f6b4a", "#3a7a52", "#2a5f45", "#447f58"];
+const LEAF = ["#6dbb3f", "#7fca48", "#58a83c", "#93d155", "#b5d44c", "#4f9c45"], NEEDLE = ["#2f8052", "#3b9159", "#287049", "#4b9a5c"];
 const pickFrom = (list, i) => list[(i * 7919 + 13) % list.length];
 const rand = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const rgb = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
@@ -30,10 +33,11 @@ function solid(pos, col) {
   return g;
 }
 const paint3 = (extra = {}) => new THREE.MeshLambertMaterial({ vertexColors: true, ...extra });
+const shiny = () => new THREE.MeshPhongMaterial({ vertexColors: true, specular: "#9fb4c4", shininess: 70 });
 
 /** items -> one InstancedMesh. place(item, i) returns { p:[x,y,z], a:angle, s:[sx,sy,sz], c:colour }. */
-function instances(geom, items, place) {
-  const mesh = new THREE.InstancedMesh(geom, paint3(), items.length), o = new THREE.Object3D(), c = new THREE.Color();
+function instances(geom, items, place, material = paint3()) {
+  const mesh = new THREE.InstancedMesh(geom, material, items.length), o = new THREE.Object3D(), c = new THREE.Color();
   items.forEach((it, i) => {
     const q = place(it, i);
     o.position.set(...q.p); o.rotation.set(0, 0, q.a || 0); o.scale.set(...q.s); o.updateMatrix();
@@ -45,26 +49,6 @@ function instances(geom, items, place) {
 
 // ---------- the little models ----------
 const upright = (g) => g.rotateX(Math.PI / 2);          // three.js cones stand on y, our world stands on z
-function broadleaf() {                                   // unit crown: radius 1, from z = 0 to 1
-  const blob = (x, y, z, r, rz, seed) => {
-    const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {                  // same wobble for the same corner, so no cracks
-      const k = 1 + 0.16 * (rand(Math.round(p.getX(i) * 50) + 91 * Math.round(p.getY(i) * 50) + 37 * Math.round(p.getZ(i) * 50) + seed) - 0.5);
-      p.setXYZ(i, p.getX(i) * r * k + x, p.getY(i) * r * k + y, p.getZ(i) * rz * k + z);
-    }
-    return [g, "#ffffff"];
-  };
-  return join([blob(0, 0, 0.6, 0.78, 0.4, 1), blob(0.42, 0.18, 0.36, 0.58, 0.31, 2), blob(-0.36, 0.34, 0.4, 0.58, 0.32, 3), blob(-0.12, -0.44, 0.34, 0.56, 0.3, 4)]);
-}
-function tuft() {                                        // a rounded, slightly boxy bit of hedge
-  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, sq = (v) => Math.sign(v) * Math.abs(v) ** 0.7;
-  for (let i = 0; i < p.count; i++) p.setXYZ(i, sq(p.getX(i)) * 0.95, sq(p.getY(i)) * 0.95, p.getZ(i));
-  return join([[g, "#ffffff"]]);
-}
-function conifer() {
-  const cone = (z, h, r) => [upright(new THREE.ConeGeometry(r, h, 9)).translate(0, 0, z + h / 2), "#ffffff"];
-  return join([cone(0, 0.5, 1), cone(0.26, 0.44, 0.78), cone(0.52, 0.48, 0.54)]);
-}
 function car(van) {                                      // unit box: 1 long (x), 1 wide (y), 1 high (z)
   const box = (l, w, h, x, z, topL = 1, topW = 1) => {
     const g = new THREE.BoxGeometry(l, w, h), p = g.attributes.position;
@@ -110,7 +94,7 @@ function buildings(wings, groundZ, roads) {
         if (wings.some(o => o !== b && inside(o, x, y, 0.15))) continue;
         const angle = b.angle + Math.atan2(nv, nu);
         let near = 1e9; for (const [rx, ry] of roads) near = Math.min(near, Math.hypot(rx - x, ry - y));
-        const d = doorAt.get(b.b); if (!d || near < d.near) doorAt.set(b.b, { near, x, y, angle, z: b.z });
+        const d = doorAt.get(b.b); if (!d || near < d.near) doorAt.set(b.b, { near, x, y, angle, z: b.z, b: b.b });
         for (const f of floors) if (f + 0.6 < b.eave) glass.push({ x, y, z: b.z + f, angle, b: b.b, ground: f < 2 });
       }
     }
@@ -130,14 +114,20 @@ function buildings(wings, groundZ, roads) {
   }
   for (const d of doorAt.values()) doors.push(d);
   const g = new THREE.Group();
-  for (const [p, c] of [[wp, wc], [rp, rc]]) {
-    const m = new THREE.Mesh(solid(p, c), paint3({ side: THREE.DoubleSide })); m.castShadow = m.receiveShadow = true; g.add(m);
+  for (const [p, c, kind] of [[wp, wc, "wall"], [rp, rc, "roof"]]) {
+    const m = new THREE.Mesh(solid(p, c), textured(paint3({ side: THREE.DoubleSide }), kind)); m.castShadow = m.receiveShadow = true; g.add(m);
   }
   const isDoor = (q) => doors.some(d => Math.hypot(d.x - q.x, d.y - q.y) < 0.1);
   const pane = join([[new THREE.BoxGeometry(0.1, 1.36, 1.3), "#fbf8ef"], [new THREE.BoxGeometry(0.14, 1.12, 1.06), "#6f93a6"]]);
   const door = join([[new THREE.BoxGeometry(0.12, 1.3, 2.3), "#fbf8ef"], [new THREE.BoxGeometry(0.18, 1.0, 2.14), "#ffffff"]]);
-  g.add(instances(pane, glass.filter(q => !(q.ground && isDoor(q))), q => ({ p: [q.x, q.y, q.z], a: q.angle, s: [1, 1, 1] })));
+  g.add(instances(pane, glass.filter(q => !(q.ground && isDoor(q))), q => ({ p: [q.x, q.y, q.z], a: q.angle, s: [1, 1, 1] }), textured(paint3(), "window")));
+  const seen = glass.filter(q => !(q.ground && isDoor(q))), side = join([[new THREE.BoxGeometry(0.07, 0.34, 1.3).translate(0.02, 0.88, 0), "#ffffff"], [new THREE.BoxGeometry(0.07, 0.34, 1.3).translate(0.02, -0.88, 0), "#ffffff"]]);
+  g.add(instances(side, seen.filter(q => q.b % 3), q => ({ p: [q.x, q.y, q.z], a: q.angle, s: [1, 1, 1], c: pickFrom(SHUTTERS, q.b) })));
+  // window boxes full of flowers
+  const ball = (x, y, r, c) => [new THREE.IcosahedronGeometry(r, 0).translate(x, y, 0.16), c], pot = join([[new THREE.BoxGeometry(0.24, 1.2, 0.18).translate(0.15, 0, 0), "#8a5a3a"], ...[-0.5, -0.3, -0.1, 0.1, 0.3, 0.5].flatMap((y, i) => [ball(0.13, y, 0.11, "#4f9c3a"), ball(0.21, y + 0.06, 0.075, ["#ff4f79", "#ffd93b", "#ffffff"][i % 3]), ball(0.1, y - 0.04, 0.07, ["#ff7b54", "#ff4f79", "#c86bff"][i % 3])])]);
+  g.add(instances(pot, seen.filter((q, i) => q.ground && (i + q.b) % 2), q => ({ p: [q.x, q.y, q.z - 0.75], a: q.angle, s: [1, 1, 1] })));
   g.add(instances(door, doors, (q, i) => ({ p: [q.x, q.y, q.z + 1.1], a: q.angle, s: [1, 1, 1], c: pickFrom(["#1f5c3a", "#a5473d", "#2f5f8a", "#6b4a35"], i) })));
+  g.userData.doors = doors.map((d) => ({ ...d }));
   return g;
 }
 
@@ -145,20 +135,20 @@ function buildings(wings, groundZ, roads) {
 function groundPicture(meta, px) {
   const S = meta.size, k = px / S, cv = document.createElement("canvas"); cv.width = cv.height = px;
   const c = cv.getContext("2d"), X = (p) => p[0] * k, Y = (p) => px - p[1] * k;
-  c.fillStyle = "#b9d596"; c.fillRect(0, 0, px, px);
-  for (let i = 0; i < 9000; i++) { c.fillStyle = i % 2 ? "#a9ca8755" : "#c9e0a855"; c.beginPath(); c.arc(rand(i) * px, rand(i + 0.5) * px, (0.3 + rand(i + 0.2)) * k, 0, 7); c.fill(); }
+  c.fillStyle = "#8cc751"; c.fillRect(0, 0, px, px);
+  for (let i = 0; i < 9000; i++) { c.fillStyle = i % 2 ? "#79b84455" : "#a2d86455"; c.beginPath(); c.arc(rand(i) * px, rand(i + 0.5) * px, (0.3 + rand(i + 0.2)) * k, 0, 7); c.fill(); }
   const trace = (xy) => { c.beginPath(); xy.forEach((p, i) => i ? c.lineTo(X(p), Y(p)) : c.moveTo(X(p), Y(p))); };
   for (const f of meta.map) {
     const park = /leisure=park|landuse=(grass|recreation|forest)|leisure=(pitch|playground)|natural=wood/.test(f.kind);
-    if (park || /amenity=(school|parking)/.test(f.kind)) { trace(f.xy); c.fillStyle = park ? "#a5cf83" : /parking/.test(f.kind) ? "#b7b4ab" : "#dcd3bb"; c.fill(); }
+    if (park || /amenity=(school|parking)/.test(f.kind)) { trace(f.xy); c.fillStyle = park ? "#7fc24a" : /parking/.test(f.kind) ? "#a9a7a0" : "#9ccc62"; c.fill(); }
   }
   c.lineCap = c.lineJoin = "round";
   const roads = meta.map.filter(f => f.kind.startsWith("highway")), foot = (f) => /footway|path|cycleway|steps|pedestrian/.test(f.kind);
   const wide = (f) => /tertiary|secondary|primary|trunk/.test(f.kind) ? 11 : /service|track/.test(f.kind) ? 4 : 8;
   const line = (f, w, style, dash) => { trace(f.xy); c.lineWidth = w * k; c.strokeStyle = style; c.setLineDash(dash ? dash.map(d => d * k) : []); c.stroke(); };
-  for (const f of roads) if (!foot(f)) line(f, wide(f) + (wide(f) > 4 ? 3.6 : 0.5), "#ddd8cb");
-  for (const f of roads) if (foot(f)) line(f, 2, "#e4dcc8");
-  for (const f of roads) if (!foot(f)) line(f, wide(f), "#85888a");
+  for (const f of roads) if (!foot(f)) line(f, wide(f) + (wide(f) > 4 ? 3.6 : 0.5), "#d3ccbd");
+  for (const f of roads) if (foot(f)) line(f, 2, "#d9cdb4");
+  for (const f of roads) if (!foot(f)) line(f, wide(f), "#66696d");
   for (const f of roads) if (!foot(f) && wide(f) > 4) { c.lineCap = "butt"; line(f, 0.16, "#f4efdf", [2.4, 3]); c.lineCap = "round"; }
   c.setLineDash([]); c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#f4efdfcc"; c.font = `700 ${1.7 * k}px "Segoe UI", system-ui, sans-serif`;
   for (const f of roads) if (f.name && !foot(f)) for (let i = 0; i + 1 < f.xy.length; i++) {
@@ -171,6 +161,18 @@ function groundPicture(meta, px) {
   }
   return cv;
 }
+/** A path from every front door to its street, and a look-up of where the lawn is. */
+function gardenPaths(cv, S, doors, streets) {
+  const c = cv.getContext("2d"), px = cv.width, k = px / S, spots = []; c.lineCap = "butt";
+  for (const d of doors) {
+    let best = null, near = 28; for (const [x, y, name, w] of streets) { const q = Math.hypot(x - d.x, y - d.y); if (name && w && q < near) { near = q; best = [x, y, w]; } } if (!best) continue;
+    const t = 1 - (best[2] / 2 + 1.7) / near, e = [d.x + (best[0] - d.x) * t, d.y + (best[1] - d.y) * t], o = [d.x + Math.cos(d.angle) * 1.6, d.y + Math.sin(d.angle) * 1.6]; if (t < 0.1) continue;
+    for (const [w, col] of [[1.5, "#b9ad97"], [1.25, "#e3d8c2"]]) { c.strokeStyle = col; c.lineWidth = w * k; c.setLineDash(w < 1.4 ? [0.8 * k, 0.08 * k] : []); c.beginPath(); c.moveTo(d.x * k, px - d.y * k); c.lineTo(o[0] * k, px - o[1] * k); c.lineTo(e[0] * k, px - e[1] * k); c.stroke(); }
+    spots.push(e);
+  }
+  c.setLineDash([]); const s = document.createElement("canvas"); s.width = s.height = 1024; const q = s.getContext("2d", { willReadFrequently: true }); q.drawImage(cv, 0, 0, 1024, 1024); const data = q.getImageData(0, 0, 1024, 1024).data;
+  return { ends: spots, isLawn: (x, y) => { const i = (Math.floor((1 - y / S) * 1023) * 1024 + Math.floor(x / S * 1023)) * 4; return data[i + 1] > data[i] + 22; } };
+}
 
 // ---------- the view ----------
 export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, onStatus }) {
@@ -180,7 +182,7 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;                 // nothing moves but the sun, so redraw shadows only then
   const scene = new THREE.Scene(); scene.background = new THREE.Color("#cfe6f3"); scene.fog = new THREE.Fog("#cfe6f3", 90, 420);
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1500); camera.up.set(0, 0, 1);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2000); camera.up.set(0, 0, 1);
   const orbit = new OrbitControls(camera, renderer.domElement);
   orbit.enableDamping = true; orbit.maxPolarAngle = 1.45; orbit.minDistance = 15; orbit.maxDistance = 420; orbit.enabled = false;
 
@@ -197,9 +199,9 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
   let lowest = 1e9;
   for (let i = 0; i < lp.count; i++) { const z = groundZ(lp.getX(i), lp.getY(i)); lp.setZ(i, z); lowest = Math.min(lowest, z); }
   land.computeVertexNormals();
-  const tex = new THREE.CanvasTexture(groundPicture(meta, Math.min(4096, renderer.capabilities.maxTextureSize)));
+  const picture = groundPicture(meta, Math.min(4096, renderer.capabilities.maxTextureSize)), tex = new THREE.CanvasTexture(picture);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const landMesh = new THREE.Mesh(land, new THREE.MeshLambertMaterial({ map: tex })); landMesh.receiveShadow = true; scene.add(landMesh);
+  const landMesh = new THREE.Mesh(land, textured(new THREE.MeshLambertMaterial({ map: tex }), "ground")); landMesh.receiveShadow = true; scene.add(landMesh);
   // the model's wooden base: a skirt around the edge
   const skirt = [], edge = [], M = 60, foot = lowest - 6;
   for (let i = 0; i < M; i++) edge.push([S * i / M, 0]); for (let i = 0; i < M; i++) edge.push([S, S * i / M]);
@@ -210,29 +212,29 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
   const roadPts = [];
   for (const f of meta.map) if (f.kind.startsWith("highway")) for (let i = 0; i + 1 < f.xy.length; i++) {
     const [a, b] = [f.xy[i], f.xy[i + 1]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4);
-    for (let k = 0; k <= n; k++) roadPts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, f.name]);
+    for (let k = 0; k <= n; k++) roadPts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, f.name, /footway|path|cycleway|steps|pedestrian|service|track/.test(f.kind) ? 0 : /tertiary|secondary|primary|trunk/.test(f.kind) ? 11 : 8]);
   }
   const town = new THREE.Group(); scene.add(town);
-  town.add(buildings(mini.buildings, groundZ, roadPts));
+  const houses = buildings(mini.buildings, groundZ, roadPts); town.add(houses);
   // the scan shuffles trees; one that landed on a house has no trunk to stand on, so it is left out here
   const trees = mini.trees.filter(t => !t.roof);
   const trunk = join([[upright(new THREE.CylinderGeometry(0.7, 1, 1, 7)).translate(0, 0, 0.5), "#8a6548"]]);
   const trunkR = (t) => clamp(t.height * 0.02, 0.1, 0.4);
   town.add(instances(trunk, trees, t => ({ p: [t.x, t.y, groundZ(t.x, t.y) - 0.2], s: [trunkR(t), trunkR(t), t.base + 0.45 * (t.height - t.base)] })));
-  for (const [geom, list, shades] of [[conifer(), trees.filter(t => t.conifer), NEEDLE], [broadleaf(), trees.filter(t => !t.conifer), LEAF]])
-    town.add(instances(geom, list, (t, i) => ({ p: [t.x, t.y, groundZ(t.x, t.y) + t.base], a: rand(i) * 6.28, s: [t.r, t.r, t.height - t.base], c: pickFrom(shades, i) })));
-  town.add(instances(tuft(), mini.hedges, ([x, y, , h], i) => ({
-    p: [x, y, groundZ(x, y) + h * 0.3], a: rand(i) * 6.28, s: [0.8, 0.8, h * 0.7], c: pickFrom(["#7fae62", "#8bb86c", "#749f5b"], i) })));
+  for (const [geom, list, shades] of [[coniferCrown(), trees.filter(t => t.conifer), NEEDLE], [broadleafCrown(), trees.filter(t => !t.conifer), LEAF]])
+    town.add(instances(geom, list, (t, i) => ({ p: [t.x, t.y, groundZ(t.x, t.y) + t.base], a: rand(i) * 6.28, s: [t.r, t.r, t.height - t.base], c: pickFrom(shades, i) }), foliage()));
+  town.add(instances(hedgeTuft(), mini.hedges, ([x, y, , h], i) => ({
+    p: [x, y, groundZ(x, y) + h * 0.3], a: rand(i) * 6.28, s: [0.8, 0.8, h * 0.7], c: pickFrom(["#6fb044", "#7fbe4c", "#5f9f3f", "#8cc653"], i) }), foliage()));
   for (const van of [false, true])
     town.add(instances(car(van), mini.cars.filter(c => (c.height > 2.15) === van), (c, i) => ({
-      p: [c.x, c.y, groundZ(c.x, c.y)], a: c.angle, s: [c.length, c.width, c.height], c: pickFrom(CARS, i + (van ? 5 : 0)) })));
+      p: [c.x, c.y, groundZ(c.x, c.y)], a: c.angle, s: [c.length, c.width, c.height], c: pickFrom(CARS, i + (van ? 5 : 0)) }), shiny()));
 
   // ---------- sun ----------
-  const sky = new THREE.HemisphereLight("#dcecff", "#a8b48a", 1.5), sun = new THREE.DirectionalLight("#fff1d0", 3), R = S * 0.74;
+  const air = makeSky(scene), sky = new THREE.HemisphereLight("#dcecff", "#a8b48a", 1.5), sun = new THREE.DirectionalLight("#fff1d0", 3), R = S * 0.74;
   sun.castShadow = true; sun.shadow.mapSize.setScalar(Math.min(4096, renderer.capabilities.maxTextureSize));
   Object.assign(sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 1000 });
   sun.shadow.normalBias = 0.12; sun.shadow.bias = -0.0004; sun.target.position.set(S / 2, S / 2, lowest);
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 16), new THREE.MeshBasicMaterial({ color: "#ffd86b", fog: false }));
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 16), new THREE.MeshBasicMaterial({ color: "#fff3c0", fog: false }));
   scene.add(sky, sun, sun.target, ball);
   let now = null; const sunDir = new THREE.Vector3(0, 0, 1), mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), clamp(t, 0, 1));
   function paint(r) {
@@ -241,10 +243,11 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     sunDir.set((Math.cos(a) * N[0] + Math.sin(a) * E[0]) * Math.cos(h), (Math.cos(a) * N[1] + Math.sin(a) * E[1]) * Math.cos(h), Math.sin(h));
     sun.position.copy(sun.target.position).addScaledVector(sunDir, 500);
     sun.visible = ball.visible = up;
-    sun.color = mix("#ffb066", "#fff1d0", day); sun.intensity = 2.2 + 1.4 * clamp(day, 0, 1);
-    sky.intensity = up ? 1.3 + 0.5 * clamp(day, 0, 1) : 0.6; sky.color = up ? mix("#c9cbe6", "#dcecff", day) : new THREE.Color("#7f93c9");
-    const air = up ? mix("#f6cfa4", "#cfe6f3", day) : mix("#22304f", "#8d93b5", 1 + r.elevation / 10);
-    scene.background.copy(air); scene.fog.color.copy(air);
+    sun.color = mix("#ffb066", "#fff1d0", day); sun.intensity = 1.9 + 0.7 * clamp(day, 0, 1);
+    sky.intensity = up ? 1.15 + 0.35 * clamp(day, 0, 1) : 0.75; sky.color = up ? mix("#c9cbe6", "#dcecff", day) : new THREE.Color("#7f93c9");
+    const haze = up ? mix("#ffc890", "#cfe9f7", day) : mix("#1b2745", "#c98f8a", 1 + r.elevation / 9);
+    air.low.copy(haze); air.top.copy(up ? mix("#5a7fbd", "#2583d8", day) : mix("#0b1230", "#4a5a94", 1 + r.elevation / 9)); scene.fog.color.copy(haze);
+    U.night.value = clamp((3 - r.elevation) / 7, 0, 1); U.sun.value.copy(sunDir); lampLight(U.night.value);
     renderer.shadowMap.needsUpdate = true; status();
   }
 
@@ -282,6 +285,22 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
   const posts = trees.map(t => ({ x: t.x, y: t.y, r: trunkR(t) + BODY }));
   const inBox = (o, x, y) => { const u = (x - o.x) * o.c + (y - o.y) * o.s, v = -(x - o.x) * o.s + (y - o.y) * o.c; return Math.abs(u) < o.l && Math.abs(v) < o.w ? [u, v] : null; };
   const free = (x, y) => x > 1 && y > 1 && x < S - 1 && y < S - 1 && !boxes.some(o => inBox(o, x, y)) && !posts.some(o => Math.hypot(x - o.x, y - o.y) < o.r - 1e-6);
+  /** Is there nothing solid within r metres of here? Used to plan everybody's paths. */
+  const gapTo = (o, x, y) => { const u = Math.abs((x - o.x) * o.c + (y - o.y) * o.s) - o.l + BODY, v = Math.abs(-(x - o.x) * o.s + (y - o.y) * o.c) - o.w + BODY; return Math.hypot(Math.max(u, 0), Math.max(v, 0)) + Math.min(Math.max(u, v), 0); };
+  const still = [...boxes], clear = (x, y, r) => x > r && y > r && x < S - r && y < S - r && !still.some(o => Math.abs(x - o.x) < o.l + o.w + r && Math.abs(y - o.y) < o.l + o.w + r && gapTo(o, x, y) <= r) && !posts.some(t => Math.hypot(x - t.x, y - t.y) <= t.r - BODY + r);
+
+  // ---------- scenery ----------
+  const front = houses.userData.doors, garden = gardenPaths(picture, S, front, roadPts); tex.needsUpdate = true;
+  const lampSpots = [];
+  for (const f of meta.map) if (f.kind.startsWith("highway") && f.name && !/footway|path|cycleway|steps|pedestrian|service|track/.test(f.kind)) {
+    const w = /tertiary|secondary|primary|trunk/.test(f.kind) ? 11 : 8; let side = 1;
+    for (let i = 0; i + 1 < f.xy.length; i++) { const [a, b] = [f.xy[i], f.xy[i + 1]], d = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = (b[1] - a[1]) / d, ny = -(b[0] - a[0]) / d;
+      for (let t = 9; t < d - 7; t += 5) { const x = a[0] + (b[0] - a[0]) * t / d + nx * side * (w / 2 + 2.1), y = a[1] + (b[1] - a[1]) * t / d + ny * side * (w / 2 + 2.1); if (clear(x, y, 0.6) && !roadPts.some(q => q[3] && Math.hypot(q[0] - x, q[1] - y) < q[3] / 2 + 0.6) && lampSpots.every(q => Math.hypot(q[0] - x, q[1] - y) > 24)) { lampSpots.push([x, y, Math.atan2(-ny * side, -nx * side)]); side = -side; } } }
+  }
+  const lampLight = lamps(town, groundZ, lampSpots); for (const [x, y] of lampSpots) posts.push({ x, y, r: 0.12 + BODY });
+  const beds = []; for (const b of mini.buildings) for (const [u, v, l, a] of [[0, 1, b.length, Math.PI / 2], [0, -1, b.length, -Math.PI / 2], [1, 0, b.width, 0], [-1, 0, b.width, Math.PI]]) for (let q = -l / 2 + 1; q < l / 2 - 0.8; q += 1.9) { const lx = u ? u * b.length / 2 : q, ly = v ? v * b.width / 2 : q, c = Math.cos(b.angle), s = Math.sin(b.angle); beds.push([b.x + lx * c - ly * s, b.y + lx * s + ly * c, b.angle + a]); }
+  const flock = birds(scene, S), grown = plants(scene, S, groundZ, garden.isLawn, clear, beds.filter((_, i) => i % 3));
+
   function step(dx, dy) {                                // slide along walls instead of stopping dead
     let x = clamp(me.x + dx, 1.01, S - 1.01), y = clamp(me.y + dy, 1.01, S - 1.01);
     for (let pass = 0; pass < 3; pass++) {
@@ -340,7 +359,6 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     }
     return null;
   }
-  const turnTo = (from, to, k) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * Math.min(1, k);
   function moveFamily(dt, moved) {
     const [lx, ly] = trail[trail.length - 1]; if (Math.hypot(me.x - lx, me.y - ly) > 0.3) { trail.push([me.x, me.y]); if (trail.length > 80) trail.shift(); }
     const stretch = 1 + Math.min(1, moved / Math.max(dt, 1e-3) / 20);          // spread out a little when running
@@ -371,6 +389,10 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     }
     return back;
   }
+
+  // ---------- the neighbours ----------
+  const life = makeNeighbours({ scene, size: S, roads: meta.map, groundZ, doors: houses.userData.doors, hedges: mini.hedges, carGeometry: car, paintCar: shiny(), carColours: CARS, clear });
+  boxes.push(...life.cars.map(c => c.box));              // you bump into moving cars too
 
   let active = false, above = false, started = false; const keys = new Set();
   const MOVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, KeyQ: 1, KeyE: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
@@ -439,6 +461,7 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     slow += ms; if (++seen < 45) return;
     const mean = slow / seen; slow = seen = 0;
     if (mean > 26 && sharp > 0.6) { sharp = Math.max(0.6, sharp * 0.8); renderer.setPixelRatio(sharp); resize(); }
+    else if (mean > 34) grown.lawn.visible = false;     // still slow: do without the blades of grass
   }
   function frame(t) {
     if (!active) return;
@@ -462,6 +485,7 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     for (const p of people) p.body.visible = p === lead ? above || !eyes : together;
     lead.pose(dt, moved, sunDir, above ? 2.4 : 1); moveFamily(dt, moved);
     for (const p of people) if (!p.body.visible) p.shade.visible = false;
+    U.time.value = t / 1000; flock(t / 1000, !now || now.elevation > 1); life.update(dt, { me: lead, family: others(), sun: sunDir, above });
     if (above) orbit.update();
     else {
       const tall = lead.spec.h, cp = Math.cos(me.pitch), dx = Math.cos(me.yaw) * cp, dy = Math.sin(me.yaw) * cp, dz = Math.sin(me.pitch);
@@ -474,10 +498,10 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
       }
     }
     marker.visible = above; marker.position.set(me.x, me.y, me.z + lead.spec.h * 2.4 + 2.6 + Math.sin(t / 300) * 0.4); marker.rotation.z = t / 900;
-    ball.position.copy(camera.position).addScaledVector(sunDir, 700);
+    air.mesh.position.copy(camera.position); ball.position.copy(camera.position).addScaledVector(sunDir, 700);
     if (t > checkAt) {                                   // one character per turn: is this one standing in the sun?
-      checkAt = t + 40; const p = people[turnOf++ % people.length];
-      if (p === lead || together) p.sunny = modelSun(p.x, p.y, groundZ(p.x, p.y) + 0.8 * p.spec.h) > 0;
+      checkAt = t + 40; const all = [lead, ...others(), ...life.inView(me, above)], p = all[turnOf++ % all.length];
+      p.sunny = modelSun(p.x, p.y, groundZ(p.x, p.y) + (p.spec ? 0.8 * p.spec.h : 1.7)) > 0;
       if (turnOf % 4 === 0) status();
     }
     renderer.render(scene, camera);
@@ -486,5 +510,5 @@ export async function makeWalk({ meta, view, N, E, colors, onPick, isPicking, on
     if (on === active) return; active = on; keys.clear();
     if (on) { if (!started) { started = true; home(); } resize(); last = ""; status(); requestAnimationFrame((t) => { t0 = t; frame(t); }); }
   }
-  return { setActive, resize, paint, routes, pins, home, standAt, lookFromAbove, modelSun, me, counts: mini.counts, family: FAMILY, faces: portraits(), choose, bring, setSpeed(v) { speed = v; }, people, get lead() { return lead.spec.id; }, get eyes() { return eyes; }, get sharp() { return sharp; }, get above() { return above; }, info: renderer.info, get sunDir() { return sunDir; } };
+  return { setActive, resize, paint, routes, pins, home, standAt, lookFromAbove, modelSun, me, counts: mini.counts, family: FAMILY, faces: portraits(), choose, bring, setSpeed(v) { speed = v; }, people, life, clear, grown, get lead() { return lead.spec.id; }, get eyes() { return eyes; }, get sharp() { return sharp; }, get above() { return above; }, info: renderer.info, get sunDir() { return sunDir; } };
 }

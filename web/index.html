@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CoolPath 3D</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="./vendor/leaflet.css">
 <style>
   :root {
@@ -18,6 +19,7 @@
   #view3d { display:none; background:#0f1216; }
   body.is3d #view3d { display:block; } body.is3d #map { visibility:hidden; }
   #walk { display:none; background:#cfe6f3; cursor:grab; } #walk:active { cursor:grabbing; }
+  #walk canvas { filter:saturate(1.12) contrast(1.03); }
   body.iswalk #walk { display:block; } body.iswalk #map { visibility:hidden; }
   body.iswalk #tools, body.iswalk #legend, body.iswalk #brand .pill { display:none; }
   body.iswalk #brand { background:#fffffff0; border-radius:16px; padding:8px 16px 8px 8px; margin:-8px 0 0 -8px; box-shadow:0 1px 6px #0003; }
@@ -170,7 +172,7 @@
 <div id="views" role="group" aria-label="View">
   <button data-view="map" class="on">Map</button><button data-view="scan">LiDAR scan</button><button data-view="walk">Walk</button>
 </div>
-<div id="family"><b>Who's walking?</b><div id="faces"></div><label><input type="checkbox" id="together" checked>Bring everyone</label></div>
+<div id="family"><b>Who's walking?</b><div id="faces"></div><label><input type="checkbox" id="together" checked>Bring everyone</label><br><label><input type="checkbox" id="neighbours" checked>Neighbours</label></div>
 <div id="walkbar">
   <div id="walkNow">&nbsp;</div>
   <div id="walkKeys"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> walk · drag or <kbd>←</kbd> <kbd>→</kbd> turn · <kbd>Shift</kbd> run · <kbd>C</kbd> their eyes · <kbd>V</kbd> from above</div>
@@ -600,6 +602,7 @@ async function makeWalkView() {
   for (const b of $("faces").children) b.onclick = () => { b.blur(); pickWho(b.dataset.who); };
   pickWho(remember("coolpath-who") || w.lead);
   $("together").onchange = (e) => { w.bring(e.target.checked); e.target.blur(); };
+  $("neighbours").onchange = (e) => { w.life.setOn(e.target.checked); e.target.blur(); };
   $("speed").value = remember("coolpath-speed") || 9; w.setSpeed(+$("speed").value);
   $("speed").oninput = (e) => { w.setSpeed(+e.target.value); remember("coolpath-speed", e.target.value); };
   $("speed").onchange = (e) => e.target.blur();

@@ -106,7 +106,7 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/", "/index.html"):
             with open(os.path.join(WEB, "index.html"), "rb") as f:
                 return self._send(f.read(), "text/html; charset=utf-8")
-        if u.path in ("/walk.js", "/family.js"):
+        if u.path in ("/walk.js", "/family.js", "/neighbours.js", "/scenery.js"):
             with open(os.path.join(WEB, u.path[1:]), "rb") as f:
                 return self._send(f.read(), "text/javascript; charset=utf-8")
         if u.path.startswith("/vendor/") and u.path.endswith((".js", ".css")):

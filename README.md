@@ -63,7 +63,14 @@ Switch at the top of the page. The time, the date and the route are shared by al
 | V | look from above; click the ground there to move, press W to walk again |
 
 Pick who you are on the right: Mum, Dad, Grandma, Grandpa, Girl, Boy or the Dog (`web/family.js`). The rest of the
-family walks behind you, and "Bring everyone" turns them off. If a computer draws the town slowly, the view lowers its
+family walks behind you, and "Bring everyone" turns them off.
+
+The town is alive by day (`web/neighbours.js`): people take the trash out, walk dogs, push a pram, jog, cycle, mow,
+water the garden, chat, play football and buy lemonade from a girl's stand. Cars drive the mapped streets, stop for
+people and wait behind the school bus while it drops children off. They wave when you come close. When the sun gets low
+everyone goes home, and the windows and street lamps light up. "Neighbours" turns them off. They are invented, like the
+flowers, grass and lamps (`web/scenery.js`), and they never change the routes or the shade numbers.
+ If a computer draws the town slowly, the view lowers its
 own sharpness until it is smooth.
 
 The models (`coolpath3d/miniature.py`) use the same few-shot classes, not the labels. Cars add one more few-shot step:
@@ -71,8 +78,8 @@ The models (`coolpath3d/miniature.py`) use the same few-shot classes, not the la
 
 | Tile | Labelled cars with a model within 2 m | Labelled trees with a model within 3 m | Model shade agrees with the engine (July, 9:00 to 18:30) |
 |---|---|---|---|
-| kit_0c1ece | 93 of 101 (117 models) | 69 of 122 (163 models) | 85 to 89% |
-| kit_3f9b24 | 62 of 69 (75 models) | 89 of 140 (168 models) | 84 to 90% |
+| kit_0c1ece | 93 of 101 (117 models) | 69 of 122 (163 models) | 83 to 86% |
+| kit_3f9b24 | 62 of 69 (75 models) | 89 of 140 (168 models) | 83 to 86% |
 
 The routes and percentages always come from the LiDAR shade engine. The Walk view's shadows come from the models, so
 they can differ at the edges. House colours, windows, doors and car colours are made up. Trees that the dataset
